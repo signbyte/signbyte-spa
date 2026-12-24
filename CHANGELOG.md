@@ -3,6 +3,17 @@
 Notable changes to this application, newest first, per release. This file is written for whoever
 deploys the portal or integrates against it.
 
+## v0.5.1
+
+**The document list fits a phone's screen.** A long file name or file type made the cards of the list wider than the
+screen, so the whole home page scrolled sideways. It is now cut short with an ellipsis, as in the desktop table. Nothing to
+do when you deploy.
+
+**A card's answer is taken only from the page's own window and origin.** The Web eID library is upstream's 2.2.0 (was
+2.1.0). Before, a window that had opened the page, or was opened by it, could answer in the card's place, unless the
+application was served with `Cross-Origin-Opener-Policy: same-origin`. Serve it with that header: it keeps such a window
+from reaching the page at all.
+
 ## v0.5.0
 
 **Before you deploy:** the portal API that refuses another origin's changes by itself goes first, or together with

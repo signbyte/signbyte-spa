@@ -444,7 +444,7 @@ const hasRows = computed(() => rows.value.length > 0)
 
           <!-- Narrow: stacked cards (two-up when there's room, matching the shell's
                mobile range). -->
-          <ul class="grid gap-3 sm:grid-cols-2 lg:hidden">
+          <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:hidden">
             <li
               v-for="r in filtered"
               :key="r.key"
