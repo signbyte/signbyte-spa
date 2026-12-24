@@ -13,7 +13,7 @@ link goes to login first and is returned to their target.
 
 It is a static single-page application. It talks **only** to the portal API (the
 backend-for-frontend) and holds **no** token, signing key, or durable data — just an
-http-only session cookie and a readable anti-forgery token, plus transient in-memory
+http-only session cookie, plus transient in-memory
 UI state. The only cryptography in this application is the eID card's own when it
 signs, run through the vendored Web eID library. Every sign-in, the card's too, is a
 redirect: the auth service reads the card on its own sign-in page.
@@ -76,15 +76,14 @@ cross-origin surface.
 | `VITE_APP_TITLE` | product title / branding |
 
 No authentication or client secrets ship in the bundle: login runs server-side
-through the portal API, and the browser only ever holds the session cookie and the
-anti-forgery token.
+through the portal API, and the browser only ever holds the session cookie.
 
 ## Security posture
 
 - No token, signing key, or refresh value is ever placed in the browser (no
   `localStorage`/`sessionStorage` token, none in app state) — only the http-only
-  session cookie and the readable anti-forgery token.
-- Every state-changing request echoes the anti-forgery token; cookies are
+  session cookie.
+- The portal API refuses a change that a page of another origin sent; cookies are
   `SameSite`.
 - The login return validates its redirect target (same-origin paths only) to defend
   against open-redirect and replay.
