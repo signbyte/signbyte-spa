@@ -1,16 +1,10 @@
 // The one HTTP path out of the SPA: a thin wrapper over native fetch that talks
 // only to the portal API. It sends the session cookie automatically (credentials:
-// include), echoes the readable anti-forgery token on every state-changing call,
-// surfaces a typed error the UI maps to safe messages, and routes an expired
-// session back to login. No token, key, or refresh value is ever held here.
+// include); the API refuses a change that another origin's page sent, so no call
+// carries a token. It surfaces a typed error the UI maps to safe messages, and routes
+// an expired session back to login. No token, key, or refresh value is ever held here.
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api/portal/v1'
-
-// The app-readable anti-forgery cookie the API sets; echoed back in this header.
-const CSRF_COOKIE = 'portal_csrf'
-const CSRF_HEADER = 'X-CSRF-Token'
-
-const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 export class ApiError extends Error {
   constructor(
@@ -34,28 +28,6 @@ export class ApiError extends Error {
 let onUnauthorized: (() => void) | null = null
 export function setUnauthorizedHandler(fn: () => void): void {
   onUnauthorized = fn
-}
-
-function readCookie(cookies: string, name: string): string | null {
-  const prefix = `${name}=`
-  for (const part of cookies.split('; ')) {
-    if (part.startsWith(prefix)) return decodeURIComponent(part.slice(prefix.length))
-  }
-  return null
-}
-
-/**
- * The anti-forgery token in a page's cookies. Over TLS the API sets every cookie Secure
- * and so names this one `__Host-`, which only its own host can set; on an https page
- * only that name is read, so a copy another host planted under the plain name is never
- * echoed in its place. A page over plain http, where a development API uses the plain
- * name, falls back to it.
- */
-export function csrfFrom(cookies: string, secure: boolean): string | null {
-  const own = readCookie(cookies, `__Host-${CSRF_COOKIE}`)
-  if (own !== null) return own
-  if (secure) return null
-  return readCookie(cookies, CSRF_COOKIE)
 }
 
 interface RequestOptions {
@@ -84,11 +56,6 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     body = JSON.stringify(opts.json)
   } else if (opts.form) {
     body = opts.form
-  }
-
-  if (MUTATING.has(method)) {
-    const csrf = csrfFrom(document.cookie, location.protocol === 'https:')
-    if (csrf) headers[CSRF_HEADER] = csrf
   }
 
   const res = await fetch(`${BASE}${path}`, {

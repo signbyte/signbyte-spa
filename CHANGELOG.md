@@ -3,6 +3,22 @@
 Notable changes to this application, newest first, per release. This file is written for whoever
 deploys the portal or integrates against it.
 
+## v0.5.0
+
+**Before you deploy:** the portal API that refuses another origin's changes by itself goes first, or together with
+this release (signbyte-bff v0.7.0). An older one refuses every change this application makes.
+
+**No anti-forgery token is read or sent.** The portal API refuses a change that a page of another origin sent, so the
+application no longer copies a token from a cookie into each change. Nothing on the screen changes.
+
+**Built with Node 26 on Vite 8, with every package at a current release at least three days old.** This takes the
+build tools off a Vite release with a known critical fault in its development server (CVE-2026-140097), and moves
+Vue, Vue I18n and `source-map-js` past the published advisories against the versions used before. Building the
+application yourself now needs Node 26 (`.nvmrc`).
+
+**Older browsers are no longer supported:** the application now needs Chrome or Edge 111, Firefox 114, or Safari 16.4
+(iOS 16.4), all from the first half of 2023, where it was built for Chrome 87, Edge 88, Firefox 78 and Safari 14.
+
 ## v0.4.2
 
 **Adding an archive timestamp with no captured certificate signs the person in again.** When the session holds none

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { api, csrfFrom, toApiError, ApiError } from './api'
+import { api, toApiError, ApiError } from './api'
 
 describe('toApiError', () => {
   it('reads the stable code from the problem+json envelope (the `code` field)', () => {
@@ -70,15 +70,32 @@ describe('error body parsing', () => {
   })
 })
 
-describe('the anti-forgery token a change echoes', () => {
-  it.each([
-    ['over https, the __Host- cookie beside a planted plain one listed first', 'portal_csrf=planted; __Host-portal_csrf=own', true, 'own'],
-    ['over https, only a planted plain one', 'portal_csrf=planted', true, null],
-    ['over https, only a planted __Secure- one', '__Secure-portal_csrf=planted', true, null],
-    ['over https, a miscapitalised __Host- one', '__host-portal_csrf=planted', true, null],
-    ['over plain http, the plain one a development API sets', 'portal_csrf=tok', false, 'tok'],
-    ['over plain http, the __Host- one before the plain', 'portal_csrf=planted; __Host-portal_csrf=own', false, 'own'],
-  ])('%s', (_case, cookies, secure, want) => {
-    expect(csrfFrom(cookies, secure)).toBe(want)
+describe('what a change carries', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.cookie = 'portal_csrf=; max-age=0'
+  })
+
+  // A browser that used an earlier release still holds its anti-forgery cookie.
+  it('sends the session cookie and no token, whatever cookie the page holds', async () => {
+    document.cookie = 'portal_csrf=held-from-before'
+    const sent: RequestInit[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        sent.push(init)
+        return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }),
+    )
+
+    await api.post('/x', { a: 1 })
+    await api.postForm('/x', new FormData())
+    await api.del('/x')
+
+    expect(sent.map((init) => init.method)).toEqual(['POST', 'POST', 'DELETE'])
+    for (const init of sent) {
+      expect(init.credentials).toBe('include')
+      expect(Object.keys((init.headers ?? {}) as Record<string, string>)).not.toContain('X-CSRF-Token')
+    }
   })
 })
