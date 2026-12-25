@@ -23,7 +23,7 @@ setLocale(i18n.global.locale.value)
 // (The session probe never fires this at all — see api.probe.)
 setUnauthorizedHandler(() => {
   const session = useSessionStore()
-  session.$patch({ identity: null, status: 'anonymous' })
+  session.expire()
   const current = router.currentRoute.value
   if (!current.meta.public && current.name !== 'login') {
     router.push({ name: 'login', query: { redirect: current.fullPath } })

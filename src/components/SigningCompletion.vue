@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import ValidatingCard from '@/components/ValidatingCard.vue'
 import type { Validation } from '@/stores/signing'
 import type { ReturnTarget } from '@/lib/return-action'
+import { useLevelText } from '@/lib/level'
 
 // The post-approval completion experience (Authenticate → Complete), built to the
 // design. Purely presentational: it shows progress and the outcome — it performs no
@@ -22,6 +23,11 @@ const props = defineProps<{
   method?: string
   validation: Validation | null
   canDownload: boolean
+  // Others still have to sign: the signed file is not offered yet, and the
+  // screen says why.
+  waitsForOthers?: boolean
+  // Why the last download failed, already worded.
+  downloadError?: string
   // Where "Back" leads: the document's hub (a co-signer's slot), or the
   // documents home (a wizard self-sign — its envelope work is already done).
   backToHub: boolean
@@ -32,6 +38,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ viewReport: []; retry: []; download: []; back: []; returnTo: [] }>()
 const { t } = useI18n()
+const levelText = useLevelText()
 
 const isFinalizing = computed(() => props.phase === 'finalizing')
 const isValidating = computed(() => props.phase === 'validating')
@@ -192,9 +199,9 @@ const UNDER_PATH =
           <dt class="eyebrow text-[10.5px] text-faint">{{ t('signing.field.format') }}</dt>
           <dd class="mt-1.5 font-mono text-[13.5px] text-ink">{{ validation.format }}</dd>
         </div>
-        <div v-if="validation?.level">
+        <div v-if="validation?.level" class="col-span-2 min-w-0">
           <dt class="eyebrow text-[10.5px] text-faint">{{ t('signing.field.level') }}</dt>
-          <dd class="mt-1.5 font-mono text-[13.5px] text-ink">{{ validation.level }}</dd>
+          <dd class="mt-1.5 font-mono text-[13.5px] wrap-anywhere text-ink">{{ levelText(validation.level) }}</dd>
         </div>
         <div v-if="signedAt">
           <dt class="eyebrow text-[10.5px] text-faint">{{ t('signing.field.signingTime') }}</dt>
@@ -237,7 +244,7 @@ const UNDER_PATH =
         <div class="flex flex-wrap items-center justify-center gap-3">
           <Button v-if="isPassed && validation" variant="outline" @click="emit('viewReport')">{{ t('signing.done.viewReport') }}</Button>
           <Button v-else-if="isPending" variant="outline" @click="emit('retry')">{{ t('signing.complete.retry') }}</Button>
-          <Button variant="outline" :disabled="!canDownload" @click="emit('download')">{{ t('signing.done.download') }}</Button>
+          <Button v-if="!waitsForOthers" variant="outline" :disabled="!canDownload" @click="emit('download')">{{ t('signing.done.download') }}</Button>
         </div>
         <Button variant="ghost" @click="emit('back')">{{ backLabel }}</Button>
       </template>
@@ -245,10 +252,14 @@ const UNDER_PATH =
         <Button v-if="isPassed && validation" @click="emit('viewReport')">{{ t('signing.done.viewReport') }}</Button>
         <Button v-else-if="isPending" @click="emit('retry')">{{ t('signing.complete.retry') }}</Button>
         <div class="flex flex-wrap items-center justify-center gap-3">
-          <Button variant="outline" :disabled="!canDownload" @click="emit('download')">{{ t('signing.done.download') }}</Button>
+          <Button v-if="!waitsForOthers" variant="outline" :disabled="!canDownload" @click="emit('download')">{{ t('signing.done.download') }}</Button>
           <Button variant="ghost" @click="emit('back')">{{ backLabel }}</Button>
         </div>
       </template>
+      <p v-if="waitsForOthers" class="max-w-[480px] text-[13.5px] text-muted" data-testid="waits-for-others">
+        {{ t('downloads.waitsForOthers') }}
+      </p>
+      <p v-if="downloadError" class="max-w-[480px] text-[13.5px] text-red-fg" role="alert">{{ downloadError }}</p>
       <span v-if="isPending" class="eyebrow tracking-[0.04em] text-faint">{{ t('signing.complete.pendingNote') }}</span>
     </div>
   </div>

@@ -86,8 +86,8 @@ const signatures = computed<SignatureInfo[]>(() => {
       aria-live="polite"
     >
       <div class="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p v-if="documentName" class="mb-2.5 font-mono text-[12.5px] text-console-muted">{{ documentName }}</p>
+        <div class="min-w-0">
+          <p v-if="documentName" class="mb-2.5 wrap-anywhere font-mono text-[12.5px] text-console-muted">{{ documentName }}</p>
           <div class="flex items-center gap-3">
             <span
               class="grid h-11 w-11 place-items-center rounded-[11px]"
@@ -171,12 +171,12 @@ const signatures = computed<SignatureInfo[]>(() => {
           <span
             v-for="(f, i) in validation.signedFiles"
             :key="i"
-            class="inline-flex items-center gap-2 rounded-chip border border-console-line bg-console-raised px-3 py-1.5 font-mono text-[12px] text-console-text"
+            class="inline-flex min-w-0 max-w-full items-center gap-2 rounded-chip border border-console-line bg-console-raised px-3 py-1.5 font-mono text-[12px] text-console-text"
           >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" class="shrink-0" aria-hidden="true">
               <path d="M6 2h8l4 4v16H6V2z" stroke-linejoin="round" />
             </svg>
-            {{ f }}
+            <span class="min-w-0 wrap-anywhere">{{ f }}</span>
           </span>
         </div>
         <p v-else class="mt-1 text-[13px] text-console-muted">{{ t('signing.field.none') }}</p>

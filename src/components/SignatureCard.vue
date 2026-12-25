@@ -2,12 +2,14 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SignatureInfo } from '@/stores/signing'
+import { useLevelText } from '@/lib/level'
 
 // One signature within a validated document. A container can hold several (parallel
 // co-signatures), so the report renders one card per signature. Presentation only —
 // the normalized fields are rendered as received, never re-computed.
 const props = defineProps<{ signature: SignatureInfo }>()
 const { t } = useI18n()
+const levelText = useLevelText()
 
 // The serial / personal identity code is masked by default. Revealing it is a purely
 // client-side toggle — no server round-trip and not an audited disclosure.
@@ -87,10 +89,10 @@ function toggleSerial(): void {
         {{ initials }}
       </span>
       <div class="min-w-0 flex-1">
-        <p class="truncate font-semibold text-ink">
+        <p class="wrap-anywhere font-semibold text-ink">
           {{ signature.signer || signature.organization || t('signing.result.role') }}
         </p>
-        <p v-if="signature.signer && signature.organization" class="truncate text-sm text-muted">
+        <p v-if="signature.signer && signature.organization" class="wrap-anywhere text-sm text-muted">
           {{ signature.organization }}
         </p>
         <p v-else-if="signature.signer" class="truncate text-sm text-muted">{{ t('signing.result.role') }}</p>
@@ -123,8 +125,8 @@ function toggleSerial(): void {
       </div>
       <div v-if="signature.format || signature.level">
         <dt class="font-mono text-[10px] uppercase tracking-[0.08em] text-muted">{{ t('signing.result.formatLevel') }}</dt>
-        <dd class="font-mono text-[13px] text-ink">
-          {{ [signature.format, signature.level].filter(Boolean).join(' · ') }}
+        <dd class="font-mono text-[13px] wrap-anywhere text-ink">
+          {{ [signature.format, levelText(signature.level)].filter(Boolean).join(' · ') }}
         </dd>
       </div>
       <div>
@@ -159,7 +161,7 @@ function toggleSerial(): void {
         <circle cx="12" cy="12" r="9" stroke-width="1.5" />
         <path d="M12 8v5m0 3h.01" stroke-width="1.9" stroke-linecap="round" />
       </svg>
-      <span>{{ detailText }}</span>
+      <span class="min-w-0 break-words">{{ detailText }}</span>
     </div>
 
     <!-- Signer serial. A personal identity code is masked with a UI-only reveal; an
@@ -169,12 +171,12 @@ function toggleSerial(): void {
       v-if="signature.signerSerial"
       class="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line-2 bg-band px-4 py-3"
     >
-      <div>
+      <div class="min-w-0">
         <p class="font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
           {{ isOrgIdentifier ? t('signing.result.orgId') : t('signing.result.pno') }}
         </p>
         <p
-          class="font-mono text-[13px] tracking-wide"
+          class="break-all font-mono text-[13px] tracking-wide"
           :class="isOrgIdentifier || serialRevealed ? 'text-ink' : 'text-faint'"
           data-testid="serial-value"
         >

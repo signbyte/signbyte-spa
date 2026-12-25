@@ -25,6 +25,9 @@ export interface EnvelopeSummary {
   // composed dashboard read). Absent when no document's retention is known — the
   // row then states no time-to-live rather than inventing one.
   retentionUntil?: string
+  // Set on the composed dashboard read when a signing still open has lost its
+  // files: it can't be finished. Left out otherwise.
+  filesDeleted?: boolean
 }
 
 // One document attached to an envelope (a reference, never the bytes). filename is
@@ -172,6 +175,13 @@ function enc(s: string): string {
   return encodeURIComponent(s)
 }
 
+// The document is out in another signing; one document is out in one at a time.
+export const IN_ANOTHER_SIGNING = 'err:document:inAnotherSigning'
+
+export function isInAnotherSigning(err: unknown): boolean {
+  return err instanceof ApiError && err.code === IN_ANOTHER_SIGNING
+}
+
 export const useEnvelopesStore = defineStore('envelopes', () => {
   const items = ref<EnvelopeSummary[]>([])
   const listState = ref<LoadState>('idle')
@@ -272,7 +282,16 @@ export const useEnvelopesStore = defineStore('envelopes', () => {
   // page, or straight into its own slot's signing screen for a self-sign.
   async function createAndSend(input: CreateInput): Promise<Created> {
     const created = await create(input)
-    await send(created.id)
+    try {
+      await send(created.id)
+    } catch (err) {
+      // The person is told it was not sent and a later press makes a new envelope, so
+      // this draft is cancelled: left behind it could keep the document held. If the
+      // send did go out and only its answer was lost, the cancel ends it, which is what
+      // the person was told. A failure to cancel never hides the send's own error.
+      await api.post(`/envelopes/${enc(created.id)}/cancel`).catch(() => undefined)
+      throw err
+    }
 
     return created
   }
@@ -288,9 +307,10 @@ export const useEnvelopesStore = defineStore('envelopes', () => {
 
   // The guided flow's commit for a signing that may be the FIRST on this container or
   // a further one. A container that a completed envelope of the user's already covers
-  // takes another round on that envelope: reopen, add the slot, send. Anything else —
-  // no covering envelope, or one that is still running, or someone else's — creates a
-  // new one as before.
+  // takes another round on that envelope: reopen, add the slot, send. One that is out in
+  // a running signing is refused, because a document is out in one signing at a time.
+  // Anything else — no covering envelope, or someone else's that has ended — creates a new
+  // one.
   //
   // Why the caller does not decide this: the wizard cannot know whether the container
   // it holds has been signed through an envelope before (it may have been entered from
@@ -302,8 +322,13 @@ export const useEnvelopesStore = defineStore('envelopes', () => {
     if (documentId) {
       try {
         const covering = await findForDocument(documentId)
-        // Completed only: a running envelope is a round in progress, and a declined or
-        // cancelled one is closed for a reason that is not "another signature".
+        // Known before anything is created or taken back to draft. The service refuses
+        // it all the same; this only leaves nothing behind.
+        if (covering.some((e) => e.status === 'sent' || e.status === 'in_progress')) {
+          throw new ApiError(409, IN_ANOTHER_SIGNING, null)
+        }
+        // Completed only: a declined or cancelled one is closed for a reason that is not
+        // "another signature".
         const reopenable = covering.find((e) => e.status === 'completed')
         if (reopenable) {
           const back = await reopen(reopenable.id)
@@ -315,7 +340,10 @@ export const useEnvelopesStore = defineStore('envelopes', () => {
 
           return { ...back, id: reopenable.id, slotIds: newSlotIds(reopenable.id) }
         }
-      } catch {
+      } catch (err) {
+        // A refusal because the document is out for signing is the answer: a new
+        // envelope would be refused as well and leave a second draft behind.
+        if (isInAnotherSigning(err)) throw err
         // Fall through to creating: an unreadable lookup must not block a signature.
       }
     }

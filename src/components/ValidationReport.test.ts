@@ -109,6 +109,27 @@ describe('ValidationReport', () => {
     expect(w.findAll('[aria-pressed]')).toHaveLength(2)
   })
 
+  it('wraps a long document name and file names', () => {
+    const name = 'a'.repeat(120) + '.asice'
+    const file = 'b'.repeat(120) + '.pdf'
+    const full: Validation = {
+      signatureId: 's1',
+      verdict: 'TOTAL_PASSED',
+      pass: true,
+      containerForm: 'ASiC-E',
+      signedFiles: [file],
+    }
+    const w = mount(ValidationReport, {
+      props: { validation: full, documentName: name },
+      global: { plugins: [i18n] },
+    })
+
+    // The innermost element that holds the text and nothing else.
+    const holding = (tag: string, text: string) => w.findAll(tag).filter((e) => e.element.textContent?.trim() === text).at(-1)
+    expect(holding('p', name)?.classes()).toContain('wrap-anywhere')
+    expect(holding('span', file)?.classes()).toContain('wrap-anywhere')
+  })
+
   it('reveals each signature serial independently', async () => {
     const w = mountWith({
       signatures: [

@@ -75,6 +75,21 @@
     "checkingStage": "Validating signatures · EU DSS",
     "working": "Validating…"
   },
+  "card": {
+    "checking": "Checking the card program…",
+    "ready": "Ready for the card",
+    "noExtension": "Browser extension missing",
+    "install": "Install",
+    "noProgram": "The eID program is not answering. It may still be starting.",
+    "again": "Check again"
+  },
+  "fileKind": {
+    "word": "Word document",
+    "spreadsheet": "Spreadsheet",
+    "text": "Text file",
+    "image": "Image",
+    "file": "File"
+  },
   "extMissing": {
     "title": "Browser extension not found",
     "body": "To sign with your eID card you need the national eID software and its browser extension installed and enabled.",
@@ -144,7 +159,8 @@
       "completed": "Completed",
       "expired": "Expired",
       "declined": "Declined",
-      "unknown": "Unknown"
+      "unknown": "Unknown",
+      "filesDeleted": "Files deleted"
     },
     "parties": {
       "you": "You",
@@ -152,6 +168,7 @@
     },
     "note": {
       "declined": "Signing was declined.",
+      "filesDeleted": "Files deleted: signing can't be finished",
       "expired": "Storage lapsed — the encrypted bytes were auto-deleted; the validation report is kept."
     },
     "ttl": {
@@ -316,7 +333,10 @@
       "invalid": "The signing request was incomplete. Please try again.",
       "notFound": "The signing job or document could not be found.",
       "card": "The card signing could not be completed. Please try again.",
-      "cardMissing": "The Web eID extension or app was not found. Install it, connect your card reader, and try again.",
+      "cardMissing": "The Web eID browser extension was not found. Install it, connect your card reader, and try again.",
+      "cardNotReady": "The eID program did not answer in time. It may still be starting. Try again.",
+      "timestampNotAuthorised": "The certificate has no access to the timestamp service. Trying again will not help.",
+      "providerRefused": "LVRTC refused the signature. The document has not changed.",
       "noDigest": "The service returned nothing to sign. Please try again.",
       "failed": "Signing failed. Please try again.",
       "timeout": "Signing is taking longer than expected. Check your documents shortly.",
@@ -406,7 +426,8 @@
       "sub": "This is exactly what your signature will cover.",
       "wysiwys": "What you see is what you sign.",
       "previewEyebrow": "{name} · preview",
-      "download": "Download to review",
+      "download": "Download the original",
+      "downloadUnsigned": "Download the original (without signatures)",
       "continue": "Looks correct — continue",
       "preview": {
         "loading": "Rendering a preview…",
@@ -472,6 +493,8 @@
       "send": "Send for signing",
       "sending": "Sending...",
       "failed": "The envelope could not be sent. Please try again.",
+      "inAnotherSigning": "This document is already out for signing. You can send it again when that signing ends or is cancelled.",
+      "openDocument": "Open the document",
       "bundleNote": "{n} files, packaged into one ASiC-E container"
     },
     "selfOnly": {
@@ -531,7 +554,6 @@
     },
     "error": {
       "action": "Something went wrong. Please try again.",
-      "invalidDocument": "This document can’t be archived — it isn’t a valid signed document.",
       "reference": "Reference: {id}"
     }
   },
@@ -562,7 +584,6 @@
       "downloadOriginal": "Download original",
       "downloadSigned": "Download signed document",
       "delete": "Delete",
-      "archiveTsDone": "Archive timestamp added",
       "archiving": "Adding archive timestamp…",
       "validating": "Validating…",
       "revalidate": "Re-validate",
@@ -578,6 +599,7 @@
       "container": "ASiC-E container",
       "pdf": "PDF"
     },
+    "notFound": "This document was not found. It may have been deleted, or you may not have access to it.",
     "filesInside": "{n} file inside | {n} files inside",
     "contents": "Contents · {n} file | Contents · {n} files",
     "showAllSigners": "Show all {n} signers",
@@ -587,6 +609,12 @@
     "trailFold": "Fold",
     "downloadFile": "Download {name}",
     "archiveNeedsValidation": "The archive timestamp unlocks once validation passes.",
+    "validUntil": "Signatures valid until {time}",
+    "archiveError": {
+      "refused": "The archive timestamp could not be added. The document has not changed. Try again.",
+      "changed": "The document changed meanwhile. Reload the page and try again.",
+      "notSameDocument": "The timestamped file is not the same document, so it was not saved. The document has not changed."
+    },
     "downloadFrozen": "Signing is in progress — the document becomes available for download once all parties have responded.",
     "expiredGone": "Storage was destroyed when the retention timer ran out. The files are gone — the record remains, and it stays available in History.",
     "expiredGoneLink": "Open History",
@@ -639,6 +667,26 @@
     "cancelled": "Envelope cancelled",
     "validated": "Signatures validated",
     "archived": "Qualified archive timestamp applied"
+  },
+  "level": {
+    "QESIG": "Qualified signature",
+    "QESEAL": "Qualified seal",
+    "QES": "Qualified signature or seal",
+    "QES_EDL": "Advanced signature with a qualified certificate, in Latvia equal to a handwritten one",
+    "ADESIG_QC": "Advanced signature with a qualified certificate",
+    "ADESEAL_QC": "Advanced seal with a qualified certificate",
+    "ADES_QC": "Advanced signature or seal with a qualified certificate",
+    "ADESIG": "Advanced signature",
+    "ADESEAL": "Advanced seal",
+    "ADES": "Advanced signature or seal",
+    "NOT_ADES_QC_QSCD": "Not an advanced signature; the certificate is qualified and its key is on a qualified device",
+    "NOT_ADES_QC": "Not an advanced signature; the certificate is qualified",
+    "NOT_ADES": "Not an advanced signature",
+    "NA": "Level cannot be determined",
+    "notConfirmed": "{words} (not confirmed)"
+  },
+  "downloads": {
+    "waitsForOthers": "The signed file can be downloaded once everyone has signed."
   },
   "common": {
     "loading": "Loading...",

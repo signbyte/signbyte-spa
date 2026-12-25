@@ -11,7 +11,16 @@ import { usePreviewStore } from '@/stores/preview'
 // this component only ever shows images plus an optional screen-reader text layer,
 // never an interpretable document. A type that cannot be rendered falls back to
 // download-to-review, and a failure offers a retry.
-const props = defineProps<{ documentId: string; filename?: string; innerName?: string }>()
+// unsignedOriginal: the file the download gives is known to carry no signatures,
+// and the link may say so.
+// noDownload: there is no file for the link to give, so none is shown.
+const props = defineProps<{
+  documentId: string
+  filename?: string
+  innerName?: string
+  unsignedOriginal?: boolean
+  noDownload?: boolean
+}>()
 const emit = defineEmits<{ download: [] }>()
 const { t } = useI18n()
 const preview = usePreviewStore()
@@ -24,6 +33,9 @@ const pageCount = computed(
   () => preview.manifest?.pageCount ?? preview.manifest?.pages?.length ?? 0,
 )
 const name = computed(() => props.filename || props.documentId)
+const downloadLabel = computed(() =>
+  t(props.unsignedOriginal ? 'newSigning.review.downloadUnsigned' : 'newSigning.review.download'),
+)
 
 // The preview base path: a whole document, or one inner file of a container (a
 // multi-file bundle absorbs its originals, so an inner file has no id of its own —
@@ -100,7 +112,7 @@ onBeforeUnmount(() => preview.reset())
     <p class="text-[13.5px] text-muted">{{ t(preview.errorKey ?? 'errors.generic') }}</p>
     <div class="mt-4 flex justify-center gap-2">
       <Button variant="outline" size="sm" @click="retry">{{ t('newSigning.review.preview.retry') }}</Button>
-      <Button variant="outline" size="sm" @click="emit('download')">{{ t('newSigning.review.download') }}</Button>
+      <Button v-if="!noDownload" variant="outline" size="sm" class="h-auto min-h-9 whitespace-normal" @click="emit('download')">{{ downloadLabel }}</Button>
     </div>
   </div>
 
@@ -109,7 +121,7 @@ onBeforeUnmount(() => preview.reset())
     v-else-if="preview.state === 'unsupported'"
     class="mt-4 rounded-card border border-line bg-surface px-6 py-10 shadow-card sm:px-11"
   >
-    <p class="text-center font-mono text-[11px] uppercase tracking-[0.1em] text-faint">
+    <p class="wrap-anywhere text-center font-mono text-[11px] uppercase tracking-[0.1em] text-faint">
       {{ t('newSigning.review.previewEyebrow', { name }) }}
     </p>
     <div class="mt-8 flex flex-col items-center text-center">
@@ -120,16 +132,15 @@ onBeforeUnmount(() => preview.reset())
         </svg>
       </span>
       <p class="mt-4 max-w-sm text-[13.5px] text-muted">{{ t('newSigning.review.preview.unsupported') }}</p>
-      <div class="mt-4">
-        <Button variant="outline" size="sm" @click="emit('download')">{{ t('newSigning.review.download') }}</Button>
-      </div>
-    </div>
+      <div v-if="!noDownload" class="mt-4">
+        <Button variant="outline" size="sm" class="h-auto min-h-9 whitespace-normal" @click="emit('download')">{{ downloadLabel }}</Button>
+      </div>    </div>
   </div>
 
   <!-- Ready: the inert page images, one page at a time -->
   <div v-else class="mt-4">
     <div class="rounded-card border border-line bg-surface px-4 py-6 shadow-card sm:px-8 sm:py-8">
-      <p class="text-center font-mono text-[11px] uppercase tracking-[0.1em] text-faint">
+      <p class="wrap-anywhere text-center font-mono text-[11px] uppercase tracking-[0.1em] text-faint">
         {{ t('newSigning.review.preview.pageOf', { name, n: page + 1, total: pageCount }) }}
       </p>
 
@@ -166,11 +177,10 @@ onBeforeUnmount(() => preview.reset())
       </div>
     </div>
 
-    <p class="mt-3 text-[13px] text-faint">
+    <p v-if="!noDownload" class="mt-3 text-[13px] text-faint">
       {{ t('newSigning.review.preview.downloadHint') }}
       <button type="button" class="font-semibold text-green-deep" @click="emit('download')">
-        {{ t('newSigning.review.download') }}
+        {{ downloadLabel }}
       </button>
-    </p>
-  </div>
+    </p>  </div>
 </template>

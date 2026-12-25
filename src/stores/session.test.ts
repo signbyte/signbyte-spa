@@ -147,4 +147,28 @@ describe('session store', () => {
     expect(logoutUrl).toContain('client_id=signbyte-spa')
     expect(session.status).toBe('anonymous')
   })
+
+  it('remembers a session that ended under the person, and forgets it on a sign-out', async () => {
+    const session = useSessionStore()
+    session.status = 'authenticated'
+
+    session.expire()
+    // A second answer of the same kind changes nothing.
+    session.expire()
+    expect(session.status).toBe('anonymous')
+    expect(session.ended).toBe(true)
+
+    mockPost.mockResolvedValue({ ok: true })
+    await session.logout()
+    expect(session.ended).toBe(false)
+  })
+
+  it('claims no ended session for a visitor who had none', () => {
+    const session = useSessionStore()
+    session.status = 'anonymous'
+
+    session.expire()
+
+    expect(session.ended).toBe(false)
+  })
 })

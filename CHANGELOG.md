@@ -3,6 +3,61 @@
 Notable changes to this application, newest first, per release. This file is written for whoever
 deploys the portal or integrates against it.
 
+## v0.5.1
+
+**The eID card option says whether the computer is ready.** On the sign-in and signing pages a line under it reads
+"Ready for the card", or says that the browser extension is missing or the eID program is not answering. The page asks
+the extension only for its status: no card or certificate is read and no PIN is asked. The sign-in page now loads the
+Web eID library (`/web-eid.js`) for this. Nothing is asked on a phone or a tablet. Nothing to do when you deploy.
+
+- Sending a document that is already out for signing says so and leads to the document's page (needs a signing service
+  that refuses it with `err:document:inAnotherSigning`).
+- Changing the files of a document that is out for signing says so and leads to its page, and a removal or a reorder
+  that fails is no longer silent: the list shows what the document holds.
+- A document that is not there, or not yours, is said to be not found, without asking to try again.
+- The sign-in page says that the session has ended when it ended in the middle of the person's work.
+- A file's kind is shown in words, never as its media type.
+- A signer's and an organisation's long name wrap in the validation report.
+
+**A card signing that does not get as far as the signature no longer keeps the document held.** Cancelling at the PIN, or
+a failure of the card after the signing had begun, left the document held for up to 5 minutes, and the next signer was
+told that somebody was signing. The page now ends that signing at once. A signature already sent is left to complete.
+Nothing to do when you deploy.
+
+**Signing and documents say what happened.** This needs the portal API of the same change
+(signbyte-bff v0.8.0): the reason of a failed signing and the mark on a signing whose files are
+deleted come from it.
+
+- A signature level reads as words with its code beside it, everywhere the level is shown.
+- A refused archive timestamp no longer says the document is not valid. The page says that the
+  document has not changed and, where the signing provider sent a message, shows it as received.
+- A failed signing says why: no access to the timestamp service (no "Try again" there), or a
+  signature the provider refused, with the provider's message.
+- The archive timestamp can be added again and again; after each one the page reads the validation
+  again and shows until when the signatures are valid.
+- The download before signing is named for what it gives, the original file. A document's page
+  offers it where the original is an uploaded file that is still stored, also to an invited
+  person before they sign, and not where the document arrived already signed as a PDF or a
+  container. While others still have to sign, the signed file is not offered after your
+  signature.
+- A signing whose files are deleted is a grey row on the start page that is not counted as
+  waiting; on your own signing the row leads to History.
+- A card program that does not answer is no longer read as a missing extension: the page says
+  that it may still be starting and offers to try again.
+
+**The document list fits a phone's screen.** A long file name or file type made the cards of the list wider than the
+screen, so the whole home page scrolled sideways. It is now cut short with an ellipsis, as in the desktop table. Nothing to
+do when you deploy.
+
+**A document's own page fits a phone's screen.** A long file name made the page wider than the screen, so it scrolled
+sideways. The name above the preview and in the validation report now wraps, so it can be read whole, and other long values
+on those screens wrap or are cut. Nothing to do when you deploy.
+
+**A card's answer is taken only from the page's own window and origin.** The Web eID library is upstream's 2.2.0 (was
+2.1.0). Before, a window that had opened the page, or was opened by it, could answer in the card's place, unless the
+application was served with `Cross-Origin-Opener-Policy: same-origin`. Serve it with that header: it keeps such a window
+from reaching the page at all.
+
 ## v0.5.0
 
 **Before you deploy:** the portal API that refuses another origin's changes by itself goes first, or together with

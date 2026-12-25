@@ -6,6 +6,8 @@ import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import BrandMark from '@/components/BrandMark.vue'
 import AuthResultCard from '@/components/AuthResultCard.vue'
+import CardReadiness from '@/components/CardReadiness.vue'
+import { useSessionStore } from '@/stores/session'
 
 // The login methods the portal offers, in the design's order (mobile app · card ·
 // scan). Each hands the browser to the auth service (the API returns where to send
@@ -24,6 +26,7 @@ const POST_LOGIN_KEY = 'signbyte.postLogin'
 
 const { t } = useI18n()
 const route = useRoute()
+const session = useSessionStore()
 
 // The screen has three stages in one route: the method picker, a "signing you in"
 // spinner while the browser is sent on, and a generic failed card.
@@ -70,15 +73,29 @@ async function start(method: Method) {
           </p>
         </div>
 
+        <p
+          v-if="session.ended"
+          role="status"
+          data-testid="session-ended"
+          class="mb-4 rounded-[11px] border border-amber-line bg-amber-bg px-3.5 py-3 text-center text-[13px] text-amber-fg"
+        >
+          {{ t('errors.session') }}
+        </p>
+
         <div role="group" :aria-label="t('login.title', { brand: t('app.name') })" class="flex flex-col gap-2.5">
-          <button
+          <!-- The whole card is one press target: its button lies over the content, so
+               that the card's state line can carry a link or button of its own. -->
+          <div
             v-for="m in METHODS"
             :key="m.id"
-            type="button"
-            :aria-label="t(`login.method.${m.id}`)"
-            class="flex items-center gap-3.5 rounded-[13px] border border-line bg-surface p-4 text-left transition-colors hover:border-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
-            @click="start(m)"
+            class="relative flex items-center gap-3.5 rounded-[13px] border border-line bg-surface p-4 text-left transition-colors hover:border-ink"
           >
+            <button
+              type="button"
+              :aria-label="t(`login.method.${m.id}`)"
+              class="absolute inset-0 z-[1] rounded-[13px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
+              @click="start(m)"
+            />
             <span class="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-[#f1efe9]" aria-hidden="true">
               <svg
                 v-if="m.id === 'eparakstsMobile'"
@@ -123,11 +140,12 @@ async function start(method: Method) {
             <span class="min-w-0 flex-1">
               <span class="block text-[15px] font-semibold text-ink">{{ t(`login.method.${m.id}`) }}</span>
               <span class="mt-px block text-[13px] text-faint">{{ t(`login.methodDesc.${m.id}`) }}</span>
+              <CardReadiness v-if="m.id === 'webEid'" class="mt-[5px]" />
             </span>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#c9c6bf" stroke-width="1.8" aria-hidden="true">
               <path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
-          </button>
+          </div>
         </div>
 
         <div class="mt-4 flex items-center gap-2.5 rounded-[11px] border border-line-2 bg-band px-3.5 py-3">

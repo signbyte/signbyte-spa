@@ -3,7 +3,10 @@
 // in the browser, and it is the card's own — performed by the Web eID extension +
 // native app. Requires a secure context, the extension, and a card reader.
 
+import { classifyCardFailure } from './card-failure'
+
 interface WebEidModule {
+  status(): Promise<unknown>
   authenticate(challengeNonce: string, options?: { lang?: string }): Promise<unknown>
   getSigningCertificate(options?: { lang?: string }): Promise<{ certificate: string }>
   sign(
@@ -63,11 +66,40 @@ export class WebEidError extends Error {
 export const WEB_EID_INSTALL_URL =
   'https://installer.id.ee/media/web-eid/web-eid_2.9.0.927.x64.exe'
 
-// True when the failure is "the browser extension / native app is missing", so the
-// UI can show the install guidance rather than a generic error.
-export function isExtensionMissing(err: unknown): boolean {
-  const code = (err as { code?: unknown })?.code
-  return typeof code === 'string' && /EXTENSION|NATIVE|UNAVAILABLE/i.test(code)
+// What the computer answers when asked whether it is ready for a card.
+// 'noProgram' covers a program that is missing and one that is still starting: the
+// two cannot be told apart. 'unknown' is any other failure; nothing is claimed.
+export type CardState = 'ready' | 'noExtension' | 'noProgram' | 'unknown'
+
+let asking: Promise<CardState> | null = null
+
+// Ask the extension and the program whether they answer. Only the library's
+// status call is used: it reads no card and no certificate and asks for no PIN.
+// The library refuses a second question while one is open, so callers share it.
+export function askCardState(): Promise<CardState> {
+  asking ??= readCardState().finally(() => {
+    asking = null
+  })
+
+  return asking
+}
+
+async function readCardState(): Promise<CardState> {
+  try {
+    const webeid = await loadWebEid()
+    await webeid.status()
+
+    return 'ready'
+  } catch (err) {
+    const failure = classifyCardFailure(err)
+    if (failure === 'extensionMissing') return 'noExtension'
+    // No reply at all within the library's own wait is no answer either.
+    if (failure === 'notReady' || (err as { code?: unknown })?.code === 'ERR_WEBEID_ACTION_TIMEOUT') {
+      return 'noProgram'
+    }
+
+    return 'unknown'
+  }
 }
 
 // Read the card's SIGNING certificate (PIN 1). The signing service uses it to

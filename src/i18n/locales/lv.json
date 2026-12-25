@@ -75,6 +75,21 @@
     "checkingStage": "Pārbauda parakstus · EU DSS",
     "working": "Pārbauda…"
   },
+  "card": {
+    "checking": "Pārbauda kartes programmu…",
+    "ready": "Gatavs kartei",
+    "noExtension": "Nav pārlūka paplašinājuma",
+    "install": "Uzstādīt",
+    "noProgram": "eID programma neatbild. Iespējams, tā vēl tikai palaižas.",
+    "again": "Pārbaudīt vēlreiz"
+  },
+  "fileKind": {
+    "word": "Word dokuments",
+    "spreadsheet": "Izklājlapa",
+    "text": "Teksta fails",
+    "image": "Attēls",
+    "file": "Fails"
+  },
   "extMissing": {
     "title": "Pārlūka paplašinājums nav atrasts",
     "body": "Lai parakstītu ar savu eID karti, jābūt instalētai un iespējotai nacionālajai eID programmatūrai un tās pārlūka paplašinājumam.",
@@ -144,7 +159,8 @@
       "completed": "Pabeigts",
       "expired": "Beidzies",
       "declined": "Noraidīts",
-      "unknown": "Nezināms"
+      "unknown": "Nezināms",
+      "filesDeleted": "Faili dzēsti"
     },
     "parties": {
       "you": "Jūs",
@@ -152,6 +168,7 @@
     },
     "note": {
       "declined": "Parakstīšana tika noraidīta.",
+      "filesDeleted": "Faili ir dzēsti: parakstīšanu nevar pabeigt",
       "expired": "Glabāšanas laiks beidzies — šifrētie dati tika automātiski dzēsti; validācijas atskaite ir saglabāta."
     },
     "ttl": {
@@ -316,7 +333,10 @@
       "invalid": "Parakstīšanas pieprasījums bija nepilnīgs. Lūdzu, mēģiniet vēlreiz.",
       "notFound": "Parakstīšanas uzdevums vai dokuments netika atrasts.",
       "card": "Parakstīšanu ar karti neizdevās pabeigt. Lūdzu, mēģiniet vēlreiz.",
-      "cardMissing": "Web eID paplašinājums vai lietotne netika atrasta. Instalējiet to, pievienojiet kartes lasītāju un mēģiniet vēlreiz.",
+      "cardMissing": "Web eID pārlūka paplašinājums nav atrasts. Instalējiet to, pievienojiet kartes lasītāju un mēģiniet vēlreiz.",
+      "cardNotReady": "eID programma neatbildēja laikā. Iespējams, tā vēl tikai palaižas. Mēģiniet vēlreiz.",
+      "timestampNotAuthorised": "Sertifikātam nav piekļuves laika zīmoga pakalpojumam. Atkārtots mēģinājums nepalīdzēs.",
+      "providerRefused": "LVRTC parakstu nepieņēma. Dokuments nav mainīts.",
       "noDigest": "Pakalpojums neatgrieza neko parakstāmu. Lūdzu, mēģiniet vēlreiz.",
       "failed": "Parakstīšana neizdevās. Lūdzu, mēģiniet vēlreiz.",
       "timeout": "Parakstīšana aizņem ilgāku laiku nekā paredzēts. Drīz pārbaudiet savus dokumentus.",
@@ -406,7 +426,8 @@
       "sub": "Tieši to segs jūsu paraksts.",
       "wysiwys": "Ko redzat, to parakstāt.",
       "previewEyebrow": "{name} · priekšskatījums",
-      "download": "Lejupielādēt pārskatīšanai",
+      "download": "Lejupielādēt oriģinālu",
+      "downloadUnsigned": "Lejupielādēt oriģinālu (bez parakstiem)",
       "continue": "Viss pareizi - turpināt",
       "preview": {
         "loading": "Sagatavo priekšskatījumu…",
@@ -472,6 +493,8 @@
       "send": "Nosūtīt parakstīšanai",
       "sending": "Notiek nosūtīšana...",
       "failed": "Aploksni neizdevās nosūtīt. Lūdzu, mēģiniet vēlreiz.",
+      "inAnotherSigning": "Šis dokuments jau ir nosūtīts parakstīšanai. Jūs varēsiet to nosūtīt vēlreiz, kad tā parakstīšana būs pabeigta vai atcelta.",
+      "openDocument": "Atvērt dokumentu",
       "bundleNote": "{n} faili, iesaiņoti vienā ASiC-E konteinerā"
     },
     "selfOnly": {
@@ -531,7 +554,6 @@
     },
     "error": {
       "action": "Kaut kas neizdevās. Lūdzu, mēģiniet vēlreiz.",
-      "invalidDocument": "Šo dokumentu nevar arhivēt — tas nav derīgs parakstīts dokuments.",
       "reference": "Atsauce: {id}"
     }
   },
@@ -562,7 +584,6 @@
       "downloadOriginal": "Lejupielādēt oriģinālu",
       "downloadSigned": "Lejupielādēt parakstīto dokumentu",
       "delete": "Dzēst",
-      "archiveTsDone": "Arhīva laika zīmogs pievienots",
       "archiving": "Pievieno arhīva laika zīmogu…",
       "validating": "Pārbauda…",
       "revalidate": "Pārbaudīt atkārtoti",
@@ -578,6 +599,7 @@
       "container": "ASiC-E konteiners",
       "pdf": "PDF"
     },
+    "notFound": "Šis dokuments nav atrasts. Iespējams, tas ir dzēsts, vai arī jums nav tam piekļuves.",
     "filesInside": "{n} fails iekšā | {n} faili iekšā",
     "contents": "Saturs · {n} fails | Saturs · {n} faili",
     "showAllSigners": "Rādīt visus {n} parakstītājus",
@@ -587,6 +609,12 @@
     "trailFold": "Sakļaut",
     "downloadFile": "Lejupielādēt {name}",
     "archiveNeedsValidation": "Arhīva laika zīmogs kļūst pieejams, kad pārbaude ir sekmīga.",
+    "validUntil": "Paraksti derīgi līdz {time}",
+    "archiveError": {
+      "refused": "Arhīva laika zīmogu neizdevās pievienot. Dokuments nav mainīts. Mēģiniet vēlreiz.",
+      "changed": "Dokuments pa to laiku ir mainījies. Pārlādējiet lapu un mēģiniet vēlreiz.",
+      "notSameDocument": "Fails ar laika zīmogu nav tas pats dokuments, tāpēc nav saglabāts. Dokuments nav mainīts."
+    },
     "downloadFrozen": "Notiek parakstīšana — dokuments būs pieejams lejupielādei, kad visas puses būs atbildējušas.",
     "expiredGone": "Krātuve tika dzēsta, kad beidzās glabāšanas termiņš. Faili ir zuduši — ieraksts saglabājas un ir pieejams vēsturē.",
     "expiredGoneLink": "Atvērt vēsturi",
@@ -639,6 +667,26 @@
     "cancelled": "Aploksne atcelta",
     "validated": "Paraksti pārbaudīti",
     "archived": "Pievienots kvalificēts arhīva laika zīmogs"
+  },
+  "level": {
+    "QESIG": "Kvalificēts paraksts",
+    "QESEAL": "Kvalificēts zīmogs",
+    "QES": "Kvalificēts paraksts vai zīmogs",
+    "QES_EDL": "Uzlabots paraksts ar kvalificētu sertifikātu, Latvijā līdzvērtīgs pašrocīgam parakstam",
+    "ADESIG_QC": "Uzlabots paraksts ar kvalificētu sertifikātu",
+    "ADESEAL_QC": "Uzlabots zīmogs ar kvalificētu sertifikātu",
+    "ADES_QC": "Uzlabots paraksts vai zīmogs ar kvalificētu sertifikātu",
+    "ADESIG": "Uzlabots paraksts",
+    "ADESEAL": "Uzlabots zīmogs",
+    "ADES": "Uzlabots paraksts vai zīmogs",
+    "NOT_ADES_QC_QSCD": "Nav uzlabots paraksts; sertifikāts ir kvalificēts, atslēga glabājas kvalificētā ierīcē",
+    "NOT_ADES_QC": "Nav uzlabots paraksts; sertifikāts ir kvalificēts",
+    "NOT_ADES": "Nav uzlabots paraksts",
+    "NA": "Līmeni nevar noteikt",
+    "notConfirmed": "{words} (nav apstiprināts)"
+  },
+  "downloads": {
+    "waitsForOthers": "Parakstīto failu varēs lejupielādēt, kad būs parakstījuši visi."
   },
   "common": {
     "loading": "Notiek ielāde...",
