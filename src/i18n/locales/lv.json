@@ -75,6 +75,21 @@
     "checkingStage": "Pārbauda parakstus · EU DSS",
     "working": "Pārbauda…"
   },
+  "card": {
+    "checking": "Pārbauda kartes programmu…",
+    "ready": "Gatavs kartei",
+    "noExtension": "Nav pārlūka paplašinājuma",
+    "install": "Uzstādīt",
+    "noProgram": "eID programma neatbild. Iespējams, tā vēl tikai palaižas.",
+    "again": "Pārbaudīt vēlreiz"
+  },
+  "fileKind": {
+    "word": "Word dokuments",
+    "spreadsheet": "Izklājlapa",
+    "text": "Teksta fails",
+    "image": "Attēls",
+    "file": "Fails"
+  },
   "extMissing": {
     "title": "Pārlūka paplašinājums nav atrasts",
     "body": "Lai parakstītu ar savu eID karti, jābūt instalētai un iespējotai nacionālajai eID programmatūrai un tās pārlūka paplašinājumam.",
@@ -478,6 +493,8 @@
       "send": "Nosūtīt parakstīšanai",
       "sending": "Notiek nosūtīšana...",
       "failed": "Aploksni neizdevās nosūtīt. Lūdzu, mēģiniet vēlreiz.",
+      "inAnotherSigning": "Šis dokuments jau ir nosūtīts parakstīšanai. Jūs varēsiet to nosūtīt vēlreiz, kad tā parakstīšana būs pabeigta vai atcelta.",
+      "openDocument": "Atvērt dokumentu",
       "bundleNote": "{n} faili, iesaiņoti vienā ASiC-E konteinerā"
     },
     "selfOnly": {
@@ -582,6 +599,7 @@
       "container": "ASiC-E konteiners",
       "pdf": "PDF"
     },
+    "notFound": "Šis dokuments nav atrasts. Iespējams, tas ir dzēsts, vai arī jums nav tam piekļuves.",
     "filesInside": "{n} fails iekšā | {n} faili iekšā",
     "contents": "Saturs · {n} fails | Saturs · {n} faili",
     "showAllSigners": "Rādīt visus {n} parakstītājus",

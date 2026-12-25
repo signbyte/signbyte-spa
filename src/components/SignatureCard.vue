@@ -89,10 +89,10 @@ function toggleSerial(): void {
         {{ initials }}
       </span>
       <div class="min-w-0 flex-1">
-        <p class="truncate font-semibold text-ink">
+        <p class="wrap-anywhere font-semibold text-ink">
           {{ signature.signer || signature.organization || t('signing.result.role') }}
         </p>
-        <p v-if="signature.signer && signature.organization" class="truncate text-sm text-muted">
+        <p v-if="signature.signer && signature.organization" class="wrap-anywhere text-sm text-muted">
           {{ signature.organization }}
         </p>
         <p v-else-if="signature.signer" class="truncate text-sm text-muted">{{ t('signing.result.role') }}</p>

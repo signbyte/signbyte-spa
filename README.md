@@ -18,6 +18,10 @@ UI state. The only cryptography in this application is the eID card's own when i
 signs, run through the vendored Web eID library. Every sign-in, the card's too, is a
 redirect: the auth service reads the card on its own sign-in page.
 
+Under the eID card option, on the sign-in and signing pages, the library's status call says whether the
+browser extension and the eID program answer. It reads no card and no certificate, informs without
+blocking the option, and is not made on a phone or a tablet.
+
 ## Stack
 
 - **Vue 3** (`<script setup>` SFCs) + **Vue Router** + **Pinia** + **vue-i18n**.

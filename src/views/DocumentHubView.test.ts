@@ -337,3 +337,52 @@ describe('DocumentHubView — the original', () => {
     expect(w.get('[role="alert"]').text()).toBe('The signed file can be downloaded once everyone has signed.')
   })
 })
+
+describe('DocumentHubView — what the page cannot show', () => {
+  it.each([
+    ['en', 'This document was not found. It may have been deleted, or you may not have access to it.'],
+    ['lv', 'Šis dokuments nav atrasts. Iespējams, tas ir dzēsts, vai arī jums nav tam piekļuves.'],
+  ] as const)('a missing document is said to be missing, with no "try again" (%s)', async (locale, words) => {
+    vi.mocked(api.get).mockRejectedValue(toApiError(404, { code: 'err:document:notFound' }))
+
+    const w = await open(locale)
+
+    expect(w.get('[role="alert"] p').text()).toBe(words)
+  })
+
+  it('any other failure still asks to try again', async () => {
+    vi.mocked(api.get).mockRejectedValue(toApiError(502, {}))
+
+    const w = await open()
+
+    expect(w.get('[role="alert"] p').text()).toBe('Something went wrong. Please try again.')
+  })
+
+  it('names the kind of a file, never its media type', async () => {
+    const mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    chain = { ...CHAIN, kind: 'source', filename: 'offer.docx', mime, hasSignatures: false, platformSigned: false }
+
+    const w = await open()
+
+    expect(w.text()).toContain('Word document')
+    expect(w.text()).not.toContain(mime)
+  })
+
+  it('shows the signing that is out, not a newer draft of the same document', async () => {
+    const usual = vi.mocked(api.get).getMockImplementation()!
+    vi.mocked(api.get).mockImplementation(async (path: string) => {
+      if (path.startsWith('/envelopes?')) {
+        return { envelopes: [{ id: 'env-draft', status: 'draft' }, { id: 'env-sent', status: 'sent' }] }
+      }
+      if (path.startsWith('/envelopes/')) {
+        return { envelope: { id: 'env-sent', status: 'sent', owner: 'u1', orderPolicy: 'parallel' }, slots: [], documents: [] }
+      }
+
+      return usual(path)
+    })
+
+    await open()
+
+    expect(api.get).toHaveBeenCalledWith('/envelopes/env-sent')
+  })
+})

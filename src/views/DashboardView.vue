@@ -8,6 +8,7 @@ import DocumentStatusPill from '@/components/DocumentStatusPill.vue'
 import { useDashboardStore, type ChainRow } from '@/stores/dashboard'
 import type { EnvelopeSummary } from '@/stores/envelopes'
 import { ownedEnvelopeBadge, type OwnedBadge } from '@/lib/envelope-status'
+import { fileKindKey } from '@/lib/file-kind'
 
 // The dashboard IS the document library — one screen, merging what used to be a separate
 // Home inbox and Documents list. The portal API composes it in one call and enforces the
@@ -187,7 +188,7 @@ const rows = computed<LibraryRow[]>(() => {
       kind: 'chain' as const,
       refId: c.id,
       title: c.filename || c.id,
-      sub: c.mime,
+      sub: c.mime ? t(fileKindKey(c.filename ?? '', c.mime)) : '',
       lifecycle,
       parties: t('documents.parties.you'),
       ttl: ttlText(c),

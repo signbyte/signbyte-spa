@@ -75,6 +75,21 @@
     "checkingStage": "Validating signatures · EU DSS",
     "working": "Validating…"
   },
+  "card": {
+    "checking": "Checking the card program…",
+    "ready": "Ready for the card",
+    "noExtension": "Browser extension missing",
+    "install": "Install",
+    "noProgram": "The eID program is not answering. It may still be starting.",
+    "again": "Check again"
+  },
+  "fileKind": {
+    "word": "Word document",
+    "spreadsheet": "Spreadsheet",
+    "text": "Text file",
+    "image": "Image",
+    "file": "File"
+  },
   "extMissing": {
     "title": "Browser extension not found",
     "body": "To sign with your eID card you need the national eID software and its browser extension installed and enabled.",
@@ -478,6 +493,8 @@
       "send": "Send for signing",
       "sending": "Sending...",
       "failed": "The envelope could not be sent. Please try again.",
+      "inAnotherSigning": "This document is already out for signing. You can send it again when that signing ends or is cancelled.",
+      "openDocument": "Open the document",
       "bundleNote": "{n} files, packaged into one ASiC-E container"
     },
     "selfOnly": {
@@ -582,6 +599,7 @@
       "container": "ASiC-E container",
       "pdf": "PDF"
     },
+    "notFound": "This document was not found. It may have been deleted, or you may not have access to it.",
     "filesInside": "{n} file inside | {n} files inside",
     "contents": "Contents · {n} file | Contents · {n} files",
     "showAllSigners": "Show all {n} signers",

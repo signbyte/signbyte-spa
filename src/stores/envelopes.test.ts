@@ -234,7 +234,7 @@ describe('envelopes store', () => {
   // broke would be a worse outcome than an extra envelope.
   it.each([
     ['no covering envelope', { envelopes: [] }, undefined],
-    ['a round still in progress', { envelopes: [{ id: 'env-live', status: 'sent', version: 1 }] }, undefined],
+    ['a round that was declined', { envelopes: [{ id: 'env-old', status: 'declined', version: 2 }] }, undefined],
     ['a lookup that fails', undefined, new ApiError(500, 'err:request:internal', null)],
   ])('creates a new envelope when there is %s', async (_name, lookup, lookupError) => {
     mockGet.mockImplementation(async () => {
@@ -257,5 +257,58 @@ describe('envelopes store', () => {
 
     expect(created.id).toBe('env-new')
     expect(mockPost.mock.calls.map((c) => c[0])).toEqual(['/envelopes', '/envelopes/env-new/send'])
+  })
+
+  it('creates nothing when a further round is refused because the document is out', async () => {
+    mockGet.mockResolvedValue({ envelopes: [{ id: 'env-old', status: 'completed', version: 3 }] })
+    mockPost.mockImplementation(async (url: string) => {
+      if (url.endsWith('/send')) throw new ApiError(409, 'err:document:inAnotherSigning', null)
+
+      return { id: 'env-old', status: 'draft', version: 4 }
+    })
+
+    const store = useEnvelopesStore()
+    await expect(
+      store.sendForSignature({ documents: ['doc-1'], slots: [{ orderIndex: 0, role: 'signer' }] }),
+    ).rejects.toMatchObject({ code: 'err:document:inAnotherSigning' })
+
+    expect(mockPost.mock.calls.map((c) => c[0])).not.toContain('/envelopes')
+  })
+
+  it('takes nothing back to draft and creates nothing while the document is out', async () => {
+    mockGet.mockResolvedValue({
+      envelopes: [
+        { id: 'env-old', status: 'completed', version: 3 },
+        { id: 'env-out', status: 'sent', version: 1 },
+      ],
+    })
+
+    const store = useEnvelopesStore()
+    await expect(
+      store.sendForSignature({ documents: ['doc-1'], slots: [{ orderIndex: 0, role: 'signer' }] }),
+    ).rejects.toMatchObject({ code: 'err:document:inAnotherSigning' })
+
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('cancels the draft of a failed send, and keeps the error of the send', async () => {
+    let refusal = new ApiError(409, 'err:document:inAnotherSigning', null)
+    mockGet.mockResolvedValue({ envelopes: [] })
+    mockPost.mockImplementation(async (url: string) => {
+      if (url.endsWith('/send')) throw refusal
+      if (url.endsWith('/cancel')) throw new ApiError(500, 'err:internal:error', null)
+
+      return { id: 'env-new', status: 'draft', version: 0 }
+    })
+
+    const store = useEnvelopesStore()
+    const input = { documents: ['doc-1'], slots: [{ orderIndex: 0, role: 'signer' as const }] }
+    await expect(store.sendForSignature(input)).rejects.toBe(refusal)
+    expect(mockPost.mock.calls.map((c) => c[0])).toContain('/envelopes/env-new/cancel')
+
+    mockPost.mockClear()
+    refusal = new ApiError(502, 'err:upstream:unavailable', null)
+    await expect(store.sendForSignature(input)).rejects.toBe(refusal)
+    expect(mockPost.mock.calls.map((c) => c[0])).toContain('/envelopes/env-new/cancel')
   })
 })

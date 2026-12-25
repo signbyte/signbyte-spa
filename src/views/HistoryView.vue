@@ -5,6 +5,7 @@ import AppShell from '@/components/AppShell.vue'
 import { Button } from '@/components/ui/button'
 import DocumentStatusPill from '@/components/DocumentStatusPill.vue'
 import { useHistoryStore, type HistoryRow } from '@/stores/history'
+import { fileKindKey } from '@/lib/file-kind'
 
 // History — what left the dashboard. Terminal chains whose storage the platform
 // destroyed (files gone; nothing can be downloaded, signed, or re-validated)
@@ -56,7 +57,7 @@ function sub(r: HistoryRow): string {
   const parts: string[] = []
   if (r.platformSigned) parts.push(t('history.sub.signed'))
   else if (r.hasSignatures) parts.push(t('history.sub.arrivedSigned'))
-  if (r.mime) parts.push(r.mime)
+  if (r.mime) parts.push(t(fileKindKey(r.filename ?? '', r.mime)))
   return parts.join(' · ')
 }
 

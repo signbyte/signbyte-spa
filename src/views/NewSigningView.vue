@@ -13,6 +13,7 @@ import { useEnvelopesStore, type SlotDraft } from '@/stores/envelopes'
 import { useSessionStore } from '@/stores/session'
 import { isPdf } from '@/lib/sigFormat'
 import { canCarrySignatures } from '@/lib/originals'
+import { fileKindKey } from '@/lib/file-kind'
 import { COUNTRY_WORD, collapsedInput, parseIdentityCode, placeholderFor } from '@/lib/identity-code'
 import { DEFAULT_COUNTRY, countryGroups, isSigningCountry } from '@/lib/signing-countries'
 
@@ -156,6 +157,39 @@ function uploadFailureKey(err: unknown): string {
 }
 const stagedHasSignatures = computed(() => hadSignedUpload.value)
 
+// What the last change to the files left to say: a removal or a reorder did not take, or
+// the document is out for signing, so its container cannot be changed. The second holds
+// the id of the document to open.
+const changeFailed = ref(false)
+const outForSigningDocId = ref('')
+
+function noteOutForSigning(err: unknown): void {
+  if (!(err instanceof ApiError) || err.code !== 'err:document:outForSigning') return
+  outForSigningDocId.value = containerId.value || staged.value[0]?.sourceId || ''
+}
+
+function clearChangeNotes(): void {
+  changeFailed.value = false
+  outForSigningDocId.value = ''
+}
+
+// A removal or a reorder that did not take: the person is told, and the list goes back to
+// what the container holds - as it was before the change if the container cannot be read.
+async function undoChange(previous: Staged[]) {
+  changeFailed.value = true
+  staged.value = previous
+  if (!containerId.value) return
+  busy.value = true
+  try {
+    const held = (await docs.get(containerId.value)).innerFiles
+    if (held?.length) staged.value = held.map(innerToStaged)
+  } catch {
+    /* unreadable - the list stays as it was before the change */
+  } finally {
+    busy.value = false
+  }
+}
+
 // Reconcile the backend to the container-ness predicate for the current staged set:
 // materialize (bundle) or update (rebundle) the container, or leave a lone PDF loose.
 // Once a container exists it stays one (a reduced set stays a 1-file container — the
@@ -183,7 +217,8 @@ async function reconcile(): Promise<boolean> {
       activeKey.value = staged.value[0]?.key ?? ''
     }
     return true
-  } catch {
+  } catch (e) {
+    noteOutForSigning(e)
     return false
   } finally {
     busy.value = false
@@ -218,6 +253,12 @@ async function recoverRefusedSet(
   fresh: Staged[],
   retry: (survivors: Staged[]) => Promise<boolean>,
 ): Promise<void> {
+  // Nothing is wrong with the files: the container cannot be changed at all now.
+  if (outForSigningDocId.value) {
+    await dropFresh(fresh)
+
+    return
+  }
   const offenders: Staged[] = []
   for (const f of fresh) {
     try {
@@ -254,6 +295,7 @@ async function uploadFiles(files: FileList | null) {
   uploading.value = true
   uploadErrorKey.value = ''
   cannotBundleName.value = ''
+  clearChangeNotes()
   const fresh: Staged[] = []
   const freshSigned = new Set<string>()
   try {
@@ -312,7 +354,8 @@ async function uploadFiles(files: FileList | null) {
         activeKey.value = staged.value[0]?.key ?? ''
 
         return true
-      } catch {
+      } catch (e) {
+        noteOutForSigning(e)
         return false
       } finally {
         busy.value = false
@@ -336,6 +379,7 @@ async function uploadFiles(files: FileList | null) {
 // the lone loose source); otherwise the set rebundles to what remains.
 async function removeStaged(item: Staged) {
   if (busy.value) return
+  clearChangeNotes()
   // A locked (adopted, signed) container has no per-file removal — its contents are
   // immutable, so removing any row removes the whole staged document.
   const next = containerLocked.value ? [] : staged.value.filter((s) => s.key !== item.key)
@@ -353,15 +397,17 @@ async function removeStaged(item: Staged) {
       hadSignedUpload.value = false
       containerLocked.value = false
       adoptedMeta.value = null
-    } catch {
-      uploadErrorKey.value = 'generic'
+    } catch (e) {
+      noteOutForSigning(e)
+      if (!outForSigningDocId.value) uploadErrorKey.value = 'generic'
     } finally {
       busy.value = false
     }
     return
   }
+  const previous = staged.value
   staged.value = next
-  await reconcile()
+  if (!(await reconcile())) await undoChange(previous)
 }
 
 // Reorder a staged row (the OrderableList emits the move; the array is ours), then
@@ -371,8 +417,10 @@ async function moveStaged(from: number, to: number) {
   const next = [...staged.value]
   const [moved] = next.splice(from, 1)
   next.splice(to, 0, moved)
+  clearChangeNotes()
+  const previous = staged.value
   staged.value = next
-  if (containerId.value) await reconcile()
+  if (containerId.value && !(await reconcile())) await undoChange(previous)
 }
 
 function onDrop(e: DragEvent) {
@@ -389,13 +437,12 @@ function formatSize(bytes: number): string {
 }
 
 // A short, human type tag for a staged file — the extension where there is a sensible
-// one, else the MIME subtype (e.g. "PDF").
+// one, else the kind in words.
 function typeLabel(f: { mime: string; name: string }): string {
   const ext = f.name.includes('.') ? f.name.split('.').pop() : ''
   if (ext && ext.length <= 5) return ext.toUpperCase()
-  const sub = f.mime.split('/').pop()
 
-  return sub ? sub.toUpperCase() : f.mime
+  return t(fileKindKey(f.name, f.mime))
 }
 
 // --- Recipients ---
@@ -569,6 +616,14 @@ function toRecipients() {
 // commit on the recipients step and the co-sign Send step).
 const sending = ref(false)
 const sendError = ref(false)
+// The document a send was refused for because it is already out for signing; its
+// page is where that signing is. '' for any other failure.
+const heldDocId = ref('')
+
+function sendFailed(err: unknown, documentId: string) {
+  heldDocId.value = err instanceof ApiError && err.code === 'err:document:inAnotherSigning' ? documentId : ''
+  sendError.value = true
+}
 
 // From recipients: with no co-signer this is a self-signing — build and send a
 // ONE-SLOT envelope (your own slot; the same path a co-sign takes) and hand off
@@ -613,8 +668,8 @@ async function fromRecipients() {
           ...(!containerId.value && lonePdf.value && wrapInContainer.value ? { container: '1' } : {}),
         },
       })
-    } catch {
-      sendError.value = true
+    } catch (err) {
+      sendFailed(err, signId)
     } finally {
       sending.value = false
     }
@@ -666,8 +721,8 @@ async function send() {
       slots: buildSlots(),
     })
     router.push({ name: 'envelope', params: { id: created.id } })
-  } catch {
-    sendError.value = true
+  } catch (err) {
+    sendFailed(err, docId)
   } finally {
     sending.value = false
   }
@@ -737,7 +792,14 @@ async function onDownload() {
             @change="uploadFiles(($event.target as HTMLInputElement).files)"
           />
         </div>
-        <p v-if="uploadErrorKey" class="mt-3 text-sm text-red-fg" role="alert">
+        <p v-if="outForSigningDocId" class="mt-3 text-sm text-red-fg" role="alert">
+          {{ t('newSigning.send.inAnotherSigning') }}
+          <RouterLink :to="{ name: 'document-hub', params: { id: outForSigningDocId } }" class="font-semibold underline">
+            {{ t('newSigning.send.openDocument') }}
+          </RouterLink>
+        </p>
+        <p v-else-if="changeFailed" class="mt-3 text-sm text-red-fg" role="alert">{{ t('errors.generic') }}</p>
+        <p v-else-if="uploadErrorKey" class="mt-3 text-sm text-red-fg" role="alert">
           {{ t('newSigning.document.err.' + uploadErrorKey, { name: cannotBundleName }) }}
         </p>
 
@@ -1021,7 +1083,15 @@ async function onDownload() {
         </div>
         <p v-if="addCoSigner" class="mt-2 text-[12px] text-muted">{{ t('newSigning.recipients.notifyNote') }}</p>
 
-        <p v-if="!addCoSigner && sendError" class="mt-4 text-sm text-red-fg" role="alert">{{ t('newSigning.send.failed') }}</p>
+        <p v-if="!addCoSigner && sendError" class="mt-4 text-sm text-red-fg" role="alert">
+          <template v-if="heldDocId">
+            {{ t('newSigning.send.inAnotherSigning') }}
+            <RouterLink :to="{ name: 'document-hub', params: { id: heldDocId } }" class="font-semibold underline">
+              {{ t('newSigning.send.openDocument') }}
+            </RouterLink>
+          </template>
+          <template v-else>{{ t('newSigning.send.failed') }}</template>
+        </p>
         <div class="mt-6 flex justify-between">
           <Button variant="outline" :disabled="sending" @click="step = 'review'">{{ t('common.back') }}</Button>
           <Button :disabled="!canContinue || sending" @click="fromRecipients">
@@ -1066,7 +1136,15 @@ async function onDownload() {
           </div>
         </dl>
 
-        <p v-if="sendError" class="mt-4 text-sm text-red-fg" role="alert">{{ t('newSigning.send.failed') }}</p>
+        <p v-if="sendError" class="mt-4 text-sm text-red-fg" role="alert">
+          <template v-if="heldDocId">
+            {{ t('newSigning.send.inAnotherSigning') }}
+            <RouterLink :to="{ name: 'document-hub', params: { id: heldDocId } }" class="font-semibold underline">
+              {{ t('newSigning.send.openDocument') }}
+            </RouterLink>
+          </template>
+          <template v-else>{{ t('newSigning.send.failed') }}</template>
+        </p>
 
         <div class="mt-6 flex justify-between">
           <Button variant="outline" :disabled="sending" @click="step = 'recipients'">{{ t('common.back') }}</Button>

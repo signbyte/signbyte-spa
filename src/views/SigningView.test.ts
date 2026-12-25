@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { i18n } from '@/i18n'
 import { api, toApiError } from '@/lib/api'
-import { readSigningCertificate, signDigest } from '@/lib/webeid'
+import { askCardState, readSigningCertificate, signDigest } from '@/lib/webeid'
 import { useSessionStore } from '@/stores/session'
 import SigningView from './SigningView.vue'
 
@@ -17,12 +17,10 @@ vi.mock('@/lib/api', async (importOriginal) => {
 })
 vi.mock('@/lib/webeid', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/webeid')>()
-  return { ...actual, readSigningCertificate: vi.fn(), signDigest: vi.fn() }
+  return { ...actual, readSigningCertificate: vi.fn(), signDigest: vi.fn(), askCardState: vi.fn(async () => 'unknown') }
 })
 
-// The method step as the person sees it: one card per flow the session may sign
-// with, each read out of the rendered page (name, tag, description).
-async function cardsFor(loginMethod: string, permittedFlows: string[], locale: 'en' | 'lv') {
+async function mountMethodStep(loginMethod: string, permittedFlows: string[], locale: 'en' | 'lv') {
   i18n.global.locale.value = locale
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -49,6 +47,14 @@ async function cardsFor(loginMethod: string, permittedFlows: string[], locale: '
   })
   await flushPromises()
 
+  return w
+}
+
+// The method step as the person sees it: one card per flow the session may sign
+// with, each read out of the rendered page (name, tag, description).
+async function cardsFor(loginMethod: string, permittedFlows: string[], locale: 'en' | 'lv') {
+  const w = await mountMethodStep(loginMethod, permittedFlows, locale)
+
   return w.findAll('[role="radio"]').map((card) => {
     const spans = card.findAll('span')
     return {
@@ -59,6 +65,27 @@ async function cardsFor(loginMethod: string, permittedFlows: string[], locale: '
     }
   })
 }
+
+describe('SigningView — the card state', () => {
+  it('sits in the eID card option only, and asking again picks nothing', async () => {
+    vi.mocked(askCardState).mockResolvedValueOnce('noProgram')
+    const w = await mountMethodStep('webEid', ['webEid', 'cscEidPlugin'], 'en')
+    const [card, csc] = w.findAll('[role="radio"]')
+
+    const lines = w.findAll('[data-testid="card-state"]')
+    expect(lines).toHaveLength(1)
+    expect(card.element.parentElement?.contains(lines[0].element)).toBe(true)
+
+    await csc.trigger('click')
+    await lines[0].get('button').trigger('click')
+    await flushPromises()
+    expect(csc.attributes('aria-checked')).toBe('true')
+
+    // The rest of the option's box picks it, as the button does.
+    await lines[0].trigger('click')
+    expect(card.attributes('aria-checked')).toBe('true')
+  })
+})
 
 describe('SigningView — the CSC method cards', () => {
   beforeEach(() => {

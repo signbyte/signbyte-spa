@@ -5,6 +5,20 @@ deploys the portal or integrates against it.
 
 ## v0.5.1
 
+**The eID card option says whether the computer is ready.** On the sign-in and signing pages a line under it reads
+"Ready for the card", or says that the browser extension is missing or the eID program is not answering. The page asks
+the extension only for its status: no card or certificate is read and no PIN is asked. The sign-in page now loads the
+Web eID library (`/web-eid.js`) for this. Nothing is asked on a phone or a tablet. Nothing to do when you deploy.
+
+- Sending a document that is already out for signing says so and leads to the document's page (needs a signing service
+  that refuses it with `err:document:inAnotherSigning`).
+- Changing the files of a document that is out for signing says so and leads to its page, and a removal or a reorder
+  that fails is no longer silent: the list shows what the document holds.
+- A document that is not there, or not yours, is said to be not found, without asking to try again.
+- The sign-in page says that the session has ended when it ended in the middle of the person's work.
+- A file's kind is shown in words, never as its media type.
+- A signer's and an organisation's long name wrap in the validation report.
+
 **A card signing that does not get as far as the signature no longer keeps the document held.** Cancelling at the PIN, or
 a failure of the card after the signing had begun, left the document held for up to 5 minutes, and the next signer was
 told that somebody was signing. The page now ends that signing at once. A signature already sent is left to complete.

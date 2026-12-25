@@ -8,6 +8,7 @@ import SigningStepper from '@/components/SigningStepper.vue'
 import SigningCompletion from '@/components/SigningCompletion.vue'
 import ExtensionMissingCard from '@/components/ExtensionMissingCard.vue'
 import ValidationReport from '@/components/ValidationReport.vue'
+import CardReadiness from '@/components/CardReadiness.vue'
 import { useSessionStore } from '@/stores/session'
 import { useSigningStore, type BeginInput, type Job, type SigningPhase } from '@/stores/signing'
 import { useDocumentsStore } from '@/stores/documents'
@@ -688,13 +689,18 @@ function goBack(): void {
 
           <div class="mt-4 grid gap-3 sm:grid-cols-2" role="radiogroup" :aria-label="t('signing.subtitle')">
             <div v-for="f in flows" :key="f" class="min-w-0">
+              <!-- The box, not only its button, picks the method: the card's state line
+                   sits in it, outside the button, with a link or button of its own. -->
+              <div
+                class="rounded-card border transition-colors"
+                :class="selectedFlow === f ? 'border-green bg-green-soft' : 'border-line bg-surface hover:bg-band'"
+                @click="selectedFlow = f"
+              >
               <button
                 type="button"
                 role="radio"
                 :aria-checked="selectedFlow === f"
-                class="flex w-full items-start gap-3 rounded-card border p-4 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
-                :class="selectedFlow === f ? 'border-green bg-green-soft' : 'border-line bg-surface hover:bg-band'"
-                @click="selectedFlow = f"
+                class="flex w-full items-start gap-3 rounded-card p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
               >
                 <span
                   class="mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border-2"
@@ -725,6 +731,8 @@ function goBack(): void {
                   </span>
                 </span>
               </button>
+                <CardReadiness v-if="f === 'webEid'" class="-mt-[11px] pb-4 pl-[46px] pr-4" />
+              </div>
               <!-- Several seals: selecting the e-seal method unfolds the picker in
                    place; Continue stays blocked until one is picked. -->
               <div

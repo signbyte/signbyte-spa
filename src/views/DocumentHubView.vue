@@ -15,6 +15,7 @@ import { useDocumentsStore, type ValidationAnswer, type InnerFile, type Document
 import { useLevelText } from '@/lib/level'
 import { providerMessageOf } from '@/lib/provider-message'
 import { canCarrySignatures } from '@/lib/originals'
+import { fileKindKey } from '@/lib/file-kind'
 import { useEnvelopesStore, type ComposedSlot } from '@/stores/envelopes'
 import { displayIdentityCode } from '@/lib/identity-code'
 import { useSessionStore } from '@/stores/session'
@@ -55,7 +56,8 @@ const id = computed(() => String(route.params.id ?? ''))
 // is inside the head container. A deep link is the same read, so a bookmarked
 // URL renders the full screen rather than a reduced one.
 const chain = ref<ChainRow | null>(null)
-const state = ref<'loading' | 'ready' | 'error'>('loading')
+// 'missing': no such document for this person, whether it is not there or not theirs.
+const state = ref<'loading' | 'ready' | 'missing' | 'error'>('loading')
 
 // A container (a bundle, or an uploaded ASiC-E) is previewed per inner file — an
 // inner file has no document id of its own, so it is addressed by (container id,
@@ -99,8 +101,8 @@ async function loadChain(): Promise<boolean> {
     if (c.chainRootId !== c.id) void loadRoot(c.chainRootId)
 
     return true
-  } catch {
-    state.value = 'error'
+  } catch (err) {
+    state.value = err instanceof ApiError && err.status === 404 ? 'missing' : 'error'
 
     return false
   }
@@ -152,7 +154,9 @@ async function resolveEnvelope() {
   } else {
     try {
       const found = await envelopes.findForDocument(chain.value?.chainRootId || id.value)
-      envelopeId.value = found[0]?.id ?? ''
+      // A signing that is out comes before a newer draft of the same document.
+      const open = found.find((e) => /^(sent|in_progress)$/i.test(e.status))
+      envelopeId.value = (open ?? found[0])?.id ?? ''
     } catch {
       envelopeId.value = ''
     }
@@ -192,12 +196,11 @@ const title = computed(() => chain.value?.filename || id.value)
 const mime = computed(() => chain.value?.mime ?? '')
 
 // The format the Details card names: the document KIND in plain words — an
-// ASiC-E container or a PDF — never a raw mime string.
+// ASiC-E container, a PDF, a Word document — never a raw mime string.
 const formatLabel = computed(() => {
   if (isContainer.value) return t('hub.kind.container')
-  if (mime.value === 'application/pdf') return t('hub.kind.pdf')
 
-  return mime.value
+  return t(fileKindKey(chain.value?.filename ?? '', mime.value))
 })
 const subline = computed(() =>
   isContainer.value && innerFiles.value.length > 0
@@ -325,7 +328,7 @@ function fileType(f: InnerFile): string {
   const ext = f.name.includes('.') ? (f.name.split('.').pop() ?? '') : ''
   if (ext && ext.length <= 5) return ext.toUpperCase()
 
-  return (f.mediaType ?? '').split('/').pop()?.toUpperCase() ?? ''
+  return t(fileKindKey(f.name, f.mediaType ?? ''))
 }
 
 // --- The one activity trail: document facts and workflow facts interleaved ---
@@ -729,13 +732,13 @@ function goToDashboard() {
         {{ t('hub.loading') }}
       </div>
 
-      <!-- Error -->
+      <!-- Error: a missing document gets no invitation to try again. -->
       <div
-        v-else-if="state === 'error'"
+        v-else-if="state === 'error' || state === 'missing'"
         class="rounded-card border border-line bg-surface p-10 text-center shadow-card"
         role="alert"
       >
-        <p class="text-sm text-red-fg">{{ t('errors.generic') }}</p>
+        <p class="text-sm text-red-fg">{{ t(state === 'missing' ? 'hub.notFound' : 'errors.generic') }}</p>
         <div class="mt-4">
           <Button variant="outline" size="sm" @click="goToDashboard">{{ t('envelopes.backToDocuments') }}</Button>
         </div>

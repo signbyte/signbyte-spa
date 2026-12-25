@@ -43,6 +43,16 @@ export const useSessionStore = defineStore('session', () => {
 
   const isAuthenticated = computed(() => status.value === 'authenticated')
   const permittedFlows = computed(() => identity.value?.permittedFlows ?? [])
+  // Set when a session ended under the person, so the sign-in page can say so.
+  // It lives in memory only: no address or stored value can set it.
+  const ended = ref(false)
+
+  // The API said there is no session any more.
+  function expire(): void {
+    if (status.value === 'authenticated') ended.value = true
+    identity.value = null
+    status.value = 'anonymous'
+  }
 
   // Resolve the current session against the API. Drives the route guard: a valid
   // /me means authenticated, anything else means anonymous (no token is involved).
@@ -62,6 +72,7 @@ export const useSessionStore = defineStore('session', () => {
         seals: me.seals ?? [],
       }
       status.value = 'authenticated'
+      ended.value = false
 
       return true
     } catch (err) {
@@ -90,6 +101,8 @@ export const useSessionStore = defineStore('session', () => {
     } finally {
       identity.value = null
       status.value = 'anonymous'
+      // The person left on purpose.
+      ended.value = false
     }
 
     return logoutUrl
@@ -106,5 +119,5 @@ export const useSessionStore = defineStore('session', () => {
     return res?.authorize_url ?? null
   }
 
-  return { identity, status, isAuthenticated, permittedFlows, fetchMe, logout, signInAgain }
+  return { identity, status, ended, isAuthenticated, permittedFlows, fetchMe, expire, logout, signInAgain }
 })
