@@ -11,7 +11,10 @@ import ValidatingCard from '@/components/ValidatingCard.vue'
 import AuditTrail, { type TrailEvent } from '@/components/AuditTrail.vue'
 import ValidationReport from '@/components/ValidationReport.vue'
 import type { ChainRow } from '@/stores/dashboard'
-import { useDocumentsStore, type ValidationAnswer, type InnerFile } from '@/stores/documents'
+import { useDocumentsStore, type ValidationAnswer, type InnerFile, type DocumentMeta } from '@/stores/documents'
+import { useLevelText } from '@/lib/level'
+import { providerMessageOf } from '@/lib/provider-message'
+import { canCarrySignatures } from '@/lib/originals'
 import { useEnvelopesStore, type ComposedSlot } from '@/stores/envelopes'
 import { displayIdentityCode } from '@/lib/identity-code'
 import { useSessionStore } from '@/stores/session'
@@ -43,6 +46,7 @@ const { t, locale } = useI18n()
 const docs = useDocumentsStore()
 const envelopes = useEnvelopesStore()
 const session = useSessionStore()
+const levelText = useLevelText()
 
 const id = computed(() => String(route.params.id ?? ''))
 
@@ -91,6 +95,8 @@ async function loadChain(): Promise<boolean> {
       activeInner.value = innerFiles.value[0]?.name ?? ''
     }
     state.value = 'ready'
+    const c = chain.value
+    if (c.chainRootId !== c.id) void loadRoot(c.chainRootId)
 
     return true
   } catch {
@@ -99,6 +105,42 @@ async function loadChain(): Promise<boolean> {
     return false
   }
 }
+
+// The chain's source, read when the head is another document: it says whether
+// there is an original to give and whether it arrived signed. Fail-soft.
+const rootMeta = ref<DocumentMeta | null>(null)
+async function loadRoot(rootId: string) {
+  try {
+    rootMeta.value = await docs.get(rootId)
+  } catch {
+    rootMeta.value = null
+  }
+}
+
+// Whether the original is known to carry no signatures. A PDF that was signed
+// here may have arrived signed, so nothing is claimed about it.
+const originalUnsigned = computed(() => {
+  const c = chain.value
+  if (!c) return false
+  if (!c.hasSignatures) return true
+  const root = rootMeta.value
+
+  return Boolean(c.platformSigned && root && root.status !== 'signed' && root.mime !== 'application/pdf')
+})
+// An inner PDF or container may carry signatures of its own.
+const innerOriginalUnsigned = computed(() => {
+  const f = innerFiles.value.find((x) => x.name === activeInner.value)
+
+  return originalUnsigned.value && Boolean(f) && !canCarrySignatures(f!.name, f!.mediaType ?? '')
+})
+// Whether a plain document has an original to give: the chain's root is an
+// uploaded source, still stored. A source nobody has signed is the head itself.
+const hasOriginal = computed(() => {
+  const c = chain.value
+  const root = c && c.chainRootId === c.id ? c : rootMeta.value
+
+  return root?.kind === 'source' && root.status !== 'expired'
+})
 
 // Resolve the covering envelope: the ?env= hint first, else the lookup keyed on
 // the chain root (what an envelope attaches). Fail-soft — a miss just renders
@@ -352,12 +394,17 @@ const trail = computed<TrailEvent[]>(() => {
       events.push({
         key: 'validated',
         title: t('trail.validated'),
-        sub: [validation.value.verdict, validation.value.level].filter(Boolean).join(' · '),
+        sub: [validation.value.verdict, levelText(validation.value.level)].filter(Boolean).join(' · '),
         tone: validation.value.pass ? 'green' : 'red',
       })
     }
     if (isArchived.value) {
-      events.push({ key: 'archived', title: t('trail.archived'), tone: 'green' })
+      events.push({
+        key: 'archived',
+        title: t('trail.archived'),
+        sub: validUntil.value ? t('hub.validUntil', { time: validUntil.value }) : undefined,
+        tone: 'green',
+      })
     }
   }
   return events
@@ -380,28 +427,44 @@ const actionError = ref(false)
 // support reference the operator can look up in the logs).
 const actionErrorCode = ref<string | null>(null)
 const actionErrorRef = ref<string | null>(null)
+const archiveFailed = ref(false)
+// The provider's own words about a refused archive timestamp.
+const providerMessage = ref('')
 
 function clearActionError() {
   actionError.value = false
   actionErrorCode.value = null
   actionErrorRef.value = null
+  archiveFailed.value = false
+  providerMessage.value = ''
 }
 
-function setActionError(e: unknown) {
+function setActionError(e: unknown, action?: 'archive') {
   actionError.value = true
   actionErrorCode.value = e instanceof ApiError ? e.code : null
   actionErrorRef.value = e instanceof ApiError ? e.traceId : null
+  archiveFailed.value = action === 'archive'
+  providerMessage.value = action === 'archive' ? providerMessageOf(e) : ''
 }
 
 // A code-specific message where we have one, else the generic fallback. Keeps the
 // user out of the dark when the provider gives a definitive, actionable reason.
 const actionErrorMsg = computed(() => {
-  switch (actionErrorCode.value) {
-    case 'err:signing:invalidDocument':
-      return t('envelopes.error.invalidDocument')
-    default:
-      return t('envelopes.error.action')
+  const code = actionErrorCode.value
+  if (code === 'err:document:resultFrozen') return t('downloads.waitsForOthers')
+  if (archiveFailed.value) {
+    if (code === 'err:document:headMoved' || code === 'err:document:chainAdvanced') {
+      return t('hub.archiveError.changed')
+    }
+    if (code === 'err:document:notTheSameDocument') return t('hub.archiveError.notSameDocument')
+    // Trying again cannot help here, so not the sentence that asks for it.
+    if (code === 'err:signing:timestampNotAuthorised') return t('signing.error.timestampNotAuthorised')
+    if (providerMessage.value || code === 'err:signing:providerRefused' || code === 'err:signing:invalidDocument') {
+      return t('hub.archiveError.refused')
+    }
   }
+
+  return t('envelopes.error.action')
 })
 
 const archiving = ref(false)
@@ -451,14 +514,29 @@ const validatedAtLabel = computed(() => {
   return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(d)
 })
 
+// The time until which every signature stays valid, as the shown validation says:
+// the earliest of them. Empty when it did not pass or does not say for all.
+const validUntil = computed(() => {
+  const v = validation.value
+  if (!v?.pass) return ''
+  const times = v.signatures?.length ? v.signatures.map((s) => s.maxValidityTime) : [v.maxValidityTime]
+  if (times.some((x) => !x)) return ''
+  const earliest = [...(times as string[])].sort((a, b) => Date.parse(a) - Date.parse(b))[0]
+
+  return formatDate(earliest)
+})
+
 // The archive timestamp extends a signed chain's verifiability (B-LT → B-LTA).
-// Live for a chain signed here (it was validated at signing); a pre-signed
-// upload unlocks it once its on-demand validation passes.
+// Each one moves the time the signatures stay valid until, so it is added again
+// whenever that time comes near. Live for a chain signed here (it was validated
+// at signing); a pre-signed upload unlocks it once its on-demand validation passes.
 async function addArchiveTimestamp() {
   archiving.value = true
   clearActionError()
+  let added = false
   try {
     await docs.archiveTimestamp(headId.value)
+    added = true
     await refresh()
   } catch (e) {
     // The timestamp is requested in the user's name, and this session holds no
@@ -468,9 +546,23 @@ async function addArchiveTimestamp() {
     if (e instanceof ApiError && e.code === 'err:signing:authCertificateRequired') {
       if (await reauthForArchive()) return
     }
-    setActionError(e)
+    setActionError(e, 'archive')
   } finally {
     archiving.value = false
+  }
+  if (added) await readValidationAgain()
+}
+
+// After a timestamp the shown answer is of the old file. A failed reading leaves
+// none shown; it is not a failure of the timestamp.
+async function readValidationAgain() {
+  validating.value = true
+  try {
+    validation.value = await docs.validate(headId.value, { force: true })
+  } catch {
+    validation.value = null
+  } finally {
+    validating.value = false
   }
 }
 
@@ -563,6 +655,17 @@ async function download() {
   }
 }
 
+// The preview's link gives the original, the chain's source, which stays
+// readable while others still have to sign.
+async function downloadOriginal() {
+  clearActionError()
+  try {
+    await docs.download(chain.value?.chainRootId || headId.value)
+  } catch (e) {
+    setActionError(e)
+  }
+}
+
 // Download one inner original of a container — every inner file is retrievable
 // on its own (a multi-file bundle absorbs its originals, so the container is
 // their only home). Works during the workflow too: the freeze locks the signed
@@ -646,7 +749,7 @@ function goToDashboard() {
               {{ t('hub.eyebrow') }} · {{ pillLabel }}
             </p>
             <h1 class="mt-1 truncate text-2xl font-bold tracking-tight text-ink">{{ title }}</h1>
-            <p v-if="subline" class="mt-1 text-sm text-muted">{{ subline }}</p>
+            <p v-if="subline" class="mt-1 break-words text-sm text-muted">{{ subline }}</p>
           </div>
           <DocumentStatusPill :tone="pillTone" :label="pillLabel" />
         </div>
@@ -694,9 +797,18 @@ function goToDashboard() {
                 :document-id="headId"
                 :inner-name="activeInner"
                 :filename="activeInner"
+                :unsigned-original="innerOriginalUnsigned"
                 @download="downloadInnerFile(activeInner)"
               />
-              <DocumentPreview v-else class="mt-3" :document-id="id" :filename="title" @download="download" />
+              <DocumentPreview
+                v-else
+                class="mt-3"
+                :document-id="id"
+                :filename="title"
+                :unsigned-original="originalUnsigned"
+                :no-download="!hasOriginal"
+                @download="downloadOriginal"
+              />
 
               <div
                 v-if="validating"
@@ -721,6 +833,9 @@ function goToDashboard() {
 
               <p v-if="actionError" class="mt-3 text-[13px] text-red-fg" role="alert">
                 {{ actionErrorMsg }}
+                <span v-if="providerMessage" class="mt-1 block wrap-anywhere" data-testid="provider-message">
+                  LVRTC: {{ providerMessage }}
+                </span>
                 <span v-if="actionErrorRef" class="mt-1 block font-mono text-[12px] text-muted-2">{{
                   t('envelopes.error.reference', { id: actionErrorRef })
                 }}</span>
@@ -784,8 +899,11 @@ function goToDashboard() {
                   role="status"
                 >
                   <span class="font-mono text-[11px] uppercase tracking-[0.08em]">{{ validation.verdict }}</span>
-                  <span v-if="validation.level"> · {{ validation.level }}</span>
+                  <span v-if="validation.level" class="wrap-anywhere"> · {{ levelText(validation.level) }}</span>
                   <span v-if="validation.format"> · {{ validation.format }}</span>
+                  <span v-if="validUntil" class="mt-0.5 block" data-testid="valid-until">
+                    {{ t('hub.validUntil', { time: validUntil }) }}
+                  </span>
                   <span v-if="validatedAtLabel" class="mt-0.5 block text-[11px] opacity-75">
                     {{ t('signing.result.asOf', { time: validatedAtLabel }) }}
                   </span>
@@ -796,12 +914,13 @@ function goToDashboard() {
                 <Button
                   v-if="(signedHere || preSigned) && !expired"
                   variant="outline"
-                  :disabled="archiving || isArchived || (preSigned && !validation?.pass)"
+                  :disabled="archiving || (preSigned && !validation?.pass)"
+                  data-testid="archive-timestamp"
                   @click="addArchiveTimestamp"
                 >
-                  {{ isArchived ? t('hub.act.archiveTsDone') : archiving ? t('hub.act.archiving') : t('hub.act.archiveTs') }}
+                  {{ archiving ? t('hub.act.archiving') : t('hub.act.archiveTs') }}
                 </Button>
-                <p v-if="preSigned && !validation?.pass && !isArchived && !expired" class="text-[11.5px] text-faint">
+                <p v-if="preSigned && !validation?.pass && !expired" class="text-[11.5px] text-faint">
                   {{ t('hub.archiveNeedsValidation') }}
                 </p>
                 <Button
@@ -822,7 +941,12 @@ function goToDashboard() {
                      origin), once the person's part is over — signed or declined, or the
                      request cancelled under them. The one action on this card that leaves
                      the portal; the address is the one stored with the envelope, https only. -->
-                <Button v-if="hubReturn" data-testid="hub-return" @click="goReturn">
+                <Button
+                  v-if="hubReturn"
+                  data-testid="hub-return"
+                  class="h-auto min-h-10 whitespace-normal wrap-anywhere"
+                  @click="goReturn"
+                >
                   {{ t('signing.done.returnTo', { name: hubReturn.name }) }}
                 </Button>
 
@@ -950,7 +1074,7 @@ function goToDashboard() {
                 </div>
                 <div v-if="formatLabel" class="mt-1.5 flex justify-between gap-4">
                   <dt>{{ t('hub.field.format') }}</dt>
-                  <dd class="text-ink">{{ formatLabel }}</dd>
+                  <dd class="min-w-0 break-words text-ink">{{ formatLabel }}</dd>
                 </div>
                 <div v-if="chain" class="mt-1.5 flex justify-between gap-4">
                   <dt>{{ t('hub.field.signatures') }}</dt>
@@ -997,7 +1121,10 @@ function goToDashboard() {
                     @keydown.enter="activeInner = f.name"
                   >
                     <span class="min-w-0 flex-1 truncate text-[13.5px] font-medium text-ink">{{ f.name }}</span>
-                    <span class="shrink-0 font-mono text-[11px] text-muted">
+                    <span
+                      class="max-w-[45%] shrink-0 truncate font-mono text-[11px] text-muted md:max-w-none"
+                      :title="[fileType(f), fileSize(f)].filter(Boolean).join(' · ')"
+                    >
                       {{ [fileType(f), fileSize(f)].filter(Boolean).join(' · ') }}
                     </span>
                     <button

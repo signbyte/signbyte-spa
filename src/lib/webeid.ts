@@ -63,13 +63,6 @@ export class WebEidError extends Error {
 export const WEB_EID_INSTALL_URL =
   'https://installer.id.ee/media/web-eid/web-eid_2.9.0.927.x64.exe'
 
-// True when the failure is "the browser extension / native app is missing", so the
-// UI can show the install guidance rather than a generic error.
-export function isExtensionMissing(err: unknown): boolean {
-  const code = (err as { code?: unknown })?.code
-  return typeof code === 'string' && /EXTENSION|NATIVE|UNAVAILABLE/i.test(code)
-}
-
 // Read the card's SIGNING certificate (PIN 1). The signing service uses it to
 // compute the per-document digest the card will then sign. A certificate is public
 // data, not a secret.

@@ -66,7 +66,7 @@ defineProps<{ label: string; events: TrailEvent[] }>()
           />
         </span>
         <span class="min-w-0">
-          <span class="block text-[13.5px] font-semibold text-ink">{{ ev.title }}</span>
+          <span class="block break-words text-[13.5px] font-semibold text-ink">{{ ev.title }}</span>
           <span v-if="ev.sub" class="mt-0.5 block break-words font-mono text-[11px] tracking-[0.02em] text-muted">
             {{ ev.sub }}
           </span>

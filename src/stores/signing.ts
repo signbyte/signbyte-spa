@@ -56,6 +56,15 @@ export interface Job {
   documents?: DigestRef[]
   containerId?: string
   signatureId?: string
+  // Why the job failed; only in state FAILED.
+  error?: SigningFailure
+}
+
+// The reason a signing failed: a stable code, and the provider's own message when
+// it sent one (shown as theirs, never translated).
+export interface SigningFailure {
+  code?: string
+  providerMessage?: string
 }
 
 // The input to begin a signing of an envelope slot. The card certificates are
@@ -158,6 +167,8 @@ export const useSigningStore = defineStore('signing', () => {
   // step that was, so the view keeps the stepper on the step that actually
   // failed instead of collapsing it back to Method.
   const failedFrom = ref<SigningPhase | null>(null)
+  // The provider's own message of a failed job, empty when there is none.
+  const providerMessage = ref('')
 
   // Clear the store back to its starting state — called when a signing view opens.
   function reset(): void {
@@ -166,6 +177,7 @@ export const useSigningStore = defineStore('signing', () => {
     job.value = null
     validation.value = null
     failedFrom.value = null
+    providerMessage.value = ''
   }
 
   // Move to the terminal failed state with a safe message. Used both by the API
@@ -173,7 +185,17 @@ export const useSigningStore = defineStore('signing', () => {
   function fail(key: string): void {
     if (phase.value !== 'failed') failedFrom.value = phase.value
     errorKey.value = key
+    providerMessage.value = ''
     phase.value = 'failed'
+  }
+
+  // A job that ended FAILED: the reason's code decides the sentence, never the
+  // provider's text, which is only shown under it.
+  function failJob(reason?: SigningFailure): void {
+    if (reason?.code === 'err:signing:timestampNotAuthorised') fail('signing.error.timestampNotAuthorised')
+    else if (reason?.code === 'err:signing:providerRefused') fail('signing.error.providerRefused')
+    else fail('signing.error.failed')
+    providerMessage.value = reason?.providerMessage ?? ''
   }
 
   // The view-driven phases of the in-browser handshake (the API actions own the
@@ -336,8 +358,10 @@ export const useSigningStore = defineStore('signing', () => {
     job,
     validation,
     failedFrom,
+    providerMessage,
     reset,
     fail,
+    failJob,
     markReadingCard,
     markAwaitingCard,
     markRedirecting,

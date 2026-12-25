@@ -18,7 +18,8 @@ import { ownedEnvelopeBadge, type OwnedBadge } from '@/lib/envelope-status'
 // item's hub (an envelope's tracking page, or a document's hub view) — it never starts a
 // signing and never downloads; those are explicit actions inside the hub.
 
-type Lifecycle = 'draft' | 'awaiting' | 'signing' | 'completed' | 'declined' | 'expired'
+// filesDeleted is a signing still open whose files are gone: a closed row.
+type Lifecycle = 'draft' | 'awaiting' | 'signing' | 'completed' | 'declined' | 'expired' | 'filesDeleted'
 
 interface LibraryRow {
   key: string
@@ -33,7 +34,7 @@ interface LibraryRow {
   updated: string
   // The sortable instant behind `updated` (0 when unknown).
   lastAction: number
-  note: '' | 'declined' | 'expired'
+  note: '' | 'declined' | 'expired' | 'filesDeleted'
   // Owned envelopes carry a whose-turn/progress badge derived from the list projection;
   // it drives the status pill in place of the plain lifecycle label when present.
   badge?: OwnedBadge
@@ -134,25 +135,28 @@ function envTtl(e: EnvelopeSummary, lifecycle: Lifecycle): { text: string; expir
 const rows = computed<LibraryRow[]>(() => {
   const none = t('documents.ttl.none')
 
-  const taskRows: LibraryRow[] = dash.tasks.map((tk) => ({
-    key: 'task:' + tk.envelope.id + ':' + tk.slotId,
-    kind: 'envelope',
-    refId: tk.envelope.id,
-    docId: tk.envelope.docIds?.[0],
-    title: tk.envelope.title || tk.envelope.id,
-    sub: orderLabel(tk.envelope.orderPolicy),
-    lifecycle: 'awaiting',
-    parties: t('documents.parties.multiple'),
-    ttl: none,
-    ttlExpired: false,
-    updated: none,
-    lastAction: 0,
-    note: '',
-  }))
+  const taskRows: LibraryRow[] = dash.tasks.map((tk) => {
+    const gone = Boolean(tk.envelope.filesDeleted)
+    return {
+      key: 'task:' + tk.envelope.id + ':' + tk.slotId,
+      kind: 'envelope' as const,
+      refId: tk.envelope.id,
+      docId: tk.envelope.docIds?.[0],
+      title: tk.envelope.title || tk.envelope.id,
+      sub: orderLabel(tk.envelope.orderPolicy),
+      lifecycle: gone ? ('filesDeleted' as const) : ('awaiting' as const),
+      parties: t('documents.parties.multiple'),
+      ttl: none,
+      ttlExpired: false,
+      updated: none,
+      lastAction: 0,
+      note: gone ? ('filesDeleted' as const) : ('' as const),
+    }
+  })
 
   const envRows: LibraryRow[] = dash.envelopes.map((e) => {
-    const lifecycle = envLifecycle(e.status)
-    const ttl = envTtl(e, lifecycle)
+    const lifecycle: Lifecycle = e.filesDeleted ? 'filesDeleted' : envLifecycle(e.status)
+    const ttl = e.filesDeleted ? { text: none, expired: false } : envTtl(e, lifecycle)
     return {
       key: 'env:' + e.id,
       kind: 'envelope' as const,
@@ -170,8 +174,9 @@ const rows = computed<LibraryRow[]>(() => {
       note:
         lifecycle === 'declined' ? ('declined' as const)
         : lifecycle === 'expired' ? ('expired' as const)
+        : lifecycle === 'filesDeleted' ? ('filesDeleted' as const)
         : ('' as const),
-      badge: ownedEnvelopeBadge(e),
+      badge: e.filesDeleted ? undefined : ownedEnvelopeBadge(e),
     }
   })
 
@@ -218,7 +223,7 @@ const statStorage = computed(() => {
     if (Number.isFinite(ms) && ms > 0 && ms < soonest) soonest = ms
   }
   for (const e of dash.envelopes) {
-    if (!e.retentionUntil || envLifecycle(e.status) === 'expired') continue
+    if (!e.retentionUntil || e.filesDeleted || envLifecycle(e.status) === 'expired') continue
     const ms = Date.parse(e.retentionUntil) - Date.now()
     if (Number.isFinite(ms) && ms > 0 && ms < soonest) soonest = ms
   }
@@ -227,7 +232,7 @@ const statStorage = computed(() => {
 
 const stats = computed(() => [
   { label: t('documents.stat.documents'), value: String(rows.value.length) },
-  { label: t('documents.stat.awaiting'), value: String(dash.tasks.length) },
+  { label: t('documents.stat.awaiting'), value: String(rows.value.filter((r) => r.key.startsWith('task:') && r.lifecycle === 'awaiting').length) },
   { label: t('documents.stat.completed'), value: String(rows.value.filter((r) => r.lifecycle === 'completed').length) },
   { label: t('documents.stat.storage'), value: statStorage.value },
 ])
@@ -249,7 +254,20 @@ function statusLabel(r: LibraryRow): string {
 // pre-resolved (falling back to the envelope resolver when the projection
 // carried no document id). Signing, downloading, validating — every verb —
 // is an explicit action inside the hub, never a row-click side effect.
+function noteClass(note: LibraryRow['note']): string {
+  if (note === 'filesDeleted') return 'bg-band text-muted'
+
+  return note === 'expired' ? 'bg-amber-bg text-amber-fg' : 'bg-red-bg text-red-fg'
+}
+
+// Only the owner has a history of the signing; an invited person's row has no
+// such page to lead to.
+function historyLink(r: LibraryRow): boolean {
+  return r.note === 'filesDeleted' && r.key.startsWith('env:')
+}
+
 function clickable(r: LibraryRow): boolean {
+  if (r.lifecycle === 'filesDeleted') return false
   if (r.kind === 'envelope') return true
   return r.lifecycle !== 'expired'
 }
@@ -397,7 +415,7 @@ const hasRows = computed(() => rows.value.length > 0)
                           </svg>
                         </span>
                         <span class="min-w-0">
-                          <span class="block truncate font-medium text-ink">{{ r.title }}</span>
+                          <span class="block truncate font-medium" :class="r.lifecycle === 'filesDeleted' ? 'text-muted' : 'text-ink'">{{ r.title }}</span>
                           <span class="block truncate font-mono text-[11px] text-faint">{{ r.sub }}</span>
                         </span>
                       </div>
@@ -429,11 +447,11 @@ const hasRows = computed(() => rows.value.length > 0)
                   <!-- C2 note: a declined or storage-lapsed reason under the row. -->
                   <tr v-if="r.note">
                     <td colspan="5" class="px-5 pb-3">
-                      <p
-                        class="rounded-chip px-3 py-2 text-[12px]"
-                        :class="r.note === 'expired' ? 'bg-amber-bg text-amber-fg' : 'bg-red-bg text-red-fg'"
-                      >
+                      <p class="rounded-chip px-3 py-2 text-[12px]" :class="noteClass(r.note)">
                         {{ t(`documents.note.${r.note}`) }}
+                        <RouterLink v-if="historyLink(r)" :to="{ name: 'history' }" class="ml-1 font-semibold text-green-deep hover:underline">
+                          {{ t('hub.expiredGoneLink') }}
+                        </RouterLink>
                       </p>
                     </td>
                   </tr>
@@ -460,7 +478,7 @@ const hasRows = computed(() => rows.value.length > 0)
                   </svg>
                 </span>
                 <div class="min-w-0 flex-1">
-                  <p class="truncate font-medium text-ink">{{ r.title }}</p>
+                  <p class="truncate font-medium" :class="r.lifecycle === 'filesDeleted' ? 'text-muted' : 'text-ink'">{{ r.title }}</p>
                   <p class="truncate font-mono text-[11px] text-faint">{{ r.sub }}</p>
                 </div>
                 <DocumentStatusPill :tone="tone(r)" :label="statusLabel(r)" />
@@ -479,12 +497,11 @@ const hasRows = computed(() => rows.value.length > 0)
                   <dd class="text-muted-2">{{ r.updated }}</dd>
                 </div>
               </dl>
-              <p
-                v-if="r.note"
-                class="mt-3 rounded-chip px-3 py-2 text-[12px]"
-                :class="r.note === 'expired' ? 'bg-amber-bg text-amber-fg' : 'bg-red-bg text-red-fg'"
-              >
+              <p v-if="r.note" class="mt-3 rounded-chip px-3 py-2 text-[12px]" :class="noteClass(r.note)">
                 {{ t(`documents.note.${r.note}`) }}
+                <RouterLink v-if="historyLink(r)" :to="{ name: 'history' }" class="ml-1 font-semibold text-green-deep hover:underline">
+                  {{ t('hub.expiredGoneLink') }}
+                </RouterLink>
               </p>
             </li>
           </ul>

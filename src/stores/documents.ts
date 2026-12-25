@@ -193,6 +193,8 @@ export const useDocumentsStore = defineStore('documents', () => {
   // platform replaces its bytes in place with the archived form.
   async function archiveTimestamp(id: string): Promise<void> {
     await api.post(`/documents/${encodeURIComponent(id)}/archive-timestamp`, {})
+    // The held answer describes the file before the timestamp.
+    recentAnswers.delete(id)
   }
 
   // Render-first: the answer a validate just produced, kept per document for a

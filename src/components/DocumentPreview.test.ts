@@ -67,9 +67,49 @@ describe('DocumentPreview', () => {
     await flushPromises()
 
     expect(w.find('img').exists()).toBe(false)
-    const dl = w.findAll('button').find((b) => b.text() === 'Download to review')
+    const dl = w.findAll('button').find((b) => b.text() === 'Download the original')
     await dl?.trigger('click')
     expect(w.emitted('download')).toBeTruthy()
+  })
+
+  it.each([
+    ['en', 'Download the original (without signatures)'],
+    ['lv', 'Lejupielādēt oriģinālu (bez parakstiem)'],
+  ] as const)('says the original is without signatures when that is known, in %s', async (locale, label) => {
+    i18n.global.locale.value = locale
+    mockGet.mockResolvedValueOnce({ documentId: 'doc-1', renderable: false, mime: 'text/plain' })
+
+    const w = mount(DocumentPreview, {
+      props: { documentId: 'doc-1', filename: 'note.txt', unsignedOriginal: true },
+      global: { plugins: [i18n, createPinia()] },
+    })
+    await flushPromises()
+
+    expect(w.findAll('button').map((b) => b.text())).toContain(label)
+    i18n.global.locale.value = 'en'
+  })
+
+  // Width cannot be measured here: these check that the line naming the file may break
+  // inside a name without spaces, and is not cut (a phone has no other way to show it whole).
+  const longName = 'a'.repeat(120) + '.pdf'
+
+  it.each([
+    ['a shown preview', { renderable: true, pageCount: 1, pages: [{ index: 0, width: 800, height: 1000, imageRef: 'a' }] }],
+    ['a type that cannot be previewed', { renderable: false, reason: 'unsupported_format', mime: 'text/plain' }],
+  ])('wraps a long file name, for %s', async (_state, manifest) => {
+    mockGet.mockResolvedValueOnce({ documentId: 'doc-1', ...manifest })
+    // The text layer is asked for only when there is a preview to show.
+    if (manifest.renderable) mockGet.mockResolvedValueOnce({ documentId: 'doc-1', pages: [''] })
+
+    const w = mount(DocumentPreview, {
+      props: { documentId: 'doc-1', filename: longName },
+      global: { plugins: [i18n, createPinia()] },
+    })
+    await flushPromises()
+
+    const line = w.findAll('p').find((p) => p.text().includes(longName))
+    expect(line?.classes()).toContain('wrap-anywhere')
+    expect(line?.classes()).not.toContain('truncate')
   })
 
   it('shows a safe message and a retry on a transport failure', async () => {

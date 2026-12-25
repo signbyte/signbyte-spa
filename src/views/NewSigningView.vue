@@ -12,6 +12,7 @@ import { ApiError } from '@/lib/api'
 import { useEnvelopesStore, type SlotDraft } from '@/stores/envelopes'
 import { useSessionStore } from '@/stores/session'
 import { isPdf } from '@/lib/sigFormat'
+import { canCarrySignatures } from '@/lib/originals'
 import { COUNTRY_WORD, collapsedInput, parseIdentityCode, placeholderFor } from '@/lib/identity-code'
 import { DEFAULT_COUNTRY, countryGroups, isSigningCountry } from '@/lib/signing-countries'
 
@@ -85,6 +86,7 @@ onMounted(async () => {
   if (!docParam) return
   try {
     const meta = await docs.get(docParam)
+    openedExisting.value = true
     if (meta.innerFiles && meta.innerFiles.length > 0) {
       containerId.value = meta.id
       containerName.value = meta.filename
@@ -671,6 +673,17 @@ async function send() {
   }
 }
 
+// Whether the file under review is known to carry no signatures. An upload says
+// so itself; for a draft opened from before, only a kind that cannot carry any
+// is certain.
+const openedExisting = ref(false)
+const reviewUnsigned = computed(() => {
+  const s = activeStaged.value
+  if (!s || hadSignedUpload.value) return false
+
+  return !openedExisting.value || !canCarrySignatures(s.name, s.mime)
+})
+
 async function onDownload() {
   const s = activeStaged.value
   if (!s) return
@@ -861,6 +874,7 @@ async function onDownload() {
           :document-id="previewDocId"
           :inner-name="previewInnerName"
           :filename="activeStaged?.name"
+          :unsigned-original="reviewUnsigned"
           @download="onDownload"
         />
 

@@ -12,7 +12,10 @@ import { useSessionStore } from '@/stores/session'
 import { useSigningStore, type BeginInput, type Job, type SigningPhase } from '@/stores/signing'
 import { useDocumentsStore } from '@/stores/documents'
 import { useEnvelopesStore } from '@/stores/envelopes'
-import { readSigningCertificate, signDigest, hashFnForDigest, isExtensionMissing } from '@/lib/webeid'
+import { readSigningCertificate, signDigest, hashFnForDigest } from '@/lib/webeid'
+import { cardFailureKey } from '@/lib/card-failure'
+import { ApiError } from '@/lib/api'
+import { isSigned } from '@/lib/envelope-status'
 import { deriveSigFormat } from '@/lib/sigFormat'
 import { returnTarget } from '@/lib/return-action'
 import { signingExit } from '@/lib/signing-exit'
@@ -103,9 +106,22 @@ const selectedFlow = ref('')
 
 // Begin the job through the slot trigger — it enforces the ordering gate and
 // records the job on the slot.
-function beginJob(input: BeginInput): Promise<Job> {
+async function beginJob(input: BeginInput): Promise<Job> {
+  await released
+
   return signing.beginSlot(envelopeId.value, slotId.value, input)
 }
+
+// A card signing's job holds the document for the other signers. When the card step
+// ends without a signature being submitted, the job is abandoned so that they need
+// not wait for the hold to expire. Never after the submit: the signing may still
+// complete, and an abandoned job can never be finished. The next job begins only
+// once the release has been answered.
+let released: Promise<void> = Promise.resolve()
+function release(jobId: string): void {
+  released = signing.abandon(jobId)
+}
+
 // The validation result is its own full-page screen (the design's "Validation
 // report", shared with verify), not a modal — completion shows a confirmation that
 // opens it.
@@ -186,11 +202,12 @@ async function signWithCard(): Promise<void> {
     // there is no second card authentication: the only card PIN is the signature.
     signingCertificate = await readSigningCertificate(locale.value)
   } catch (err) {
-    signing.fail(isExtensionMissing(err) ? 'signing.error.cardMissing' : 'signing.error.card')
+    signing.fail(cardFailureKey(err))
 
     return
   }
 
+  let unsigned = ''
   try {
     const job = await beginJob({
       documentId: documentId.value,
@@ -198,9 +215,11 @@ async function signWithCard(): Promise<void> {
       sigFormat: await resolveSigFormat(),
       signingCertificate,
     })
+    unsigned = job.jobId
 
     const digests = job.documents ?? []
     if (digests.length === 0) {
+      release(unsigned)
       signing.fail('signing.error.noDigest')
 
       return
@@ -214,13 +233,15 @@ async function signWithCard(): Promise<void> {
       signatures.push({ documentId: d.documentId, signatureValue })
     }
 
+    unsigned = ''
     await signing.submitClientSignature(job.jobId, signatures)
     await pollToDone(job.jobId)
   } catch (err) {
+    if (unsigned) release(unsigned)
     // begin/submit/poll already set a safe failed state; only a card-side throw
     // (web-eid.sign) needs mapping here.
     if (signing.phase !== 'failed') {
-      signing.fail(isExtensionMissing(err) ? 'signing.error.cardMissing' : 'signing.error.card')
+      signing.fail(cardFailureKey(err))
     }
   }
 }
@@ -293,7 +314,7 @@ async function pollToDone(jobId: string): Promise<void> {
     if (pollStopped) return
     if (job.state === 'COMPLETED') break
     if (job.state === 'FAILED') {
-      signing.fail('signing.error.failed')
+      signing.failJob(job.error)
 
       return
     }
@@ -415,9 +436,27 @@ watch(
 )
 onBeforeUnmount(stopConfirmTicker)
 
+// While signatures are being collected, the signed file is offered once everyone
+// has signed. The person's own slot counts as signed: this is the screen after
+// their signature.
+const waitsForOthers = computed(() => {
+  const d = envelopes.detail
+  if (!d || d.envelope.id !== envelopeId.value || !/^(sent|in_progress)$/i.test(d.envelope.status)) return false
+
+  return d.slots.some((s) => s.id !== slotId.value && !isSigned(s))
+})
+
+const downloadError = ref('')
 async function downloadResult(): Promise<void> {
   const containerId = signing.job?.containerId
-  if (containerId) await signing.download(containerId)
+  if (!containerId) return
+  downloadError.value = ''
+  try {
+    await signing.download(containerId)
+  } catch (err) {
+    const frozen = err instanceof ApiError && err.code === 'err:document:resultFrozen'
+    downloadError.value = t(frozen ? 'downloads.waitsForOthers' : 'errors.generic')
+  }
 }
 
 // The pre-approval authenticate card (the dark activity card): reading/awaiting the
@@ -453,10 +492,13 @@ const completionPhase = computed(() => completionPhaseFor(signing.phase))
 // origin, read through the composed view). Loaded as the completion phases begin so the
 // button is there when the screen lands; a miss just means no button — the portal never
 // invents a destination.
+// Read again once the signature has landed: what was read before it cannot say
+// whether everyone has signed now.
 watch(
   completionPhase,
   (p) => {
-    if (p && envelopeId.value && envelopes.detail?.envelope.id !== envelopeId.value) {
+    const landed = p === 'passed' || p === 'pending'
+    if (p && envelopeId.value && (landed || envelopes.detail?.envelope.id !== envelopeId.value)) {
       void envelopes.loadDetail(envelopeId.value).catch(() => undefined)
     }
   },
@@ -537,6 +579,19 @@ async function startChainWait(): Promise<void> {
 watch(isInProgress, (now) => {
   if (now) void startChainWait()
 })
+
+// "Try again" on the failed card. A card program that was slow to start repeats
+// the card signing itself; anything else goes back to choosing a method.
+function retryFailed(): void {
+  if (signing.errorKey !== 'signing.error.cardNotReady') {
+    signing.reset()
+
+    return
+  }
+  // Leave the failed state at once, so a second press finds no button.
+  signing.markReadingCard()
+  void signWithCard()
+}
 
 // Retry the signing (from "sign now" once free, or a manual "try again").
 function retrySigning(): void {
@@ -818,6 +873,8 @@ function goBack(): void {
         :method="methodLabel"
         :validation="signing.validation"
         :can-download="!!signing.job?.containerId"
+        :waits-for-others="waitsForOthers"
+        :download-error="downloadError"
         :back-to-hub="!fromWizard"
         :return-to="returnTo"
         @view-report="showReport = true"
@@ -887,8 +944,19 @@ function goBack(): void {
         role="alert"
       >
         <p class="text-sm text-red-fg">{{ t(signing.errorKey ?? 'signing.error.generic') }}</p>
+        <p v-if="signing.providerMessage" class="mt-2 text-sm wrap-anywhere text-muted" data-testid="provider-message">
+          LVRTC: {{ signing.providerMessage }}
+        </p>
         <div class="mt-6 flex flex-wrap gap-3">
-          <Button variant="outline" size="sm" @click="signing.reset()">{{ t('signing.retry') }}</Button>
+          <Button
+            v-if="signing.errorKey !== 'signing.error.timestampNotAuthorised'"
+            variant="outline"
+            size="sm"
+            data-testid="retry-failed"
+            @click="retryFailed"
+          >
+            {{ t('signing.retry') }}
+          </Button>
           <Button variant="ghost" size="sm" @click="goBack">{{ t('common.back') }}</Button>
         </div>
       </section>

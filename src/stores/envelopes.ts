@@ -25,6 +25,9 @@ export interface EnvelopeSummary {
   // composed dashboard read). Absent when no document's retention is known — the
   // row then states no time-to-live rather than inventing one.
   retentionUntil?: string
+  // Set on the composed dashboard read when a signing still open has lost its
+  // files: it can't be finished. Left out otherwise.
+  filesDeleted?: boolean
 }
 
 // One document attached to an envelope (a reference, never the bytes). filename is
