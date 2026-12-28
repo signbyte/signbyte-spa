@@ -337,6 +337,10 @@
       "cardNotReady": "The eID program did not answer in time. It may still be starting. Try again.",
       "timestampNotAuthorised": "The certificate has no access to the timestamp service. Trying again will not help.",
       "providerRefused": "LVRTC refused the signature. The document has not changed.",
+      "envelopeCancelled": "The sender cancelled this signing while you were confirming. Your signature was not added.",
+      "envelopeDeclined": "One of the signers declined while you were confirming. Your signature was not added.",
+      "envelopeExpired": "The time to sign ran out while you were confirming. Your signature was not added.",
+      "slotSigned": "This signature has already been added.",
       "noDigest": "The service returned nothing to sign. Please try again.",
       "failed": "Signing failed. Please try again.",
       "timeout": "Signing is taking longer than expected. Check your documents shortly.",
@@ -616,6 +620,9 @@
       "notSameDocument": "The timestamped file is not the same document, so it was not saved. The document has not changed."
     },
     "downloadFrozen": "Signing is in progress — the document becomes available for download once all parties have responded.",
+    "cancelBusy": "A signature is being added right now. Try again in a moment.",
+    "signingChanged": "The signing has changed in the meantime. The page shows how it stands now.",
+    "signingChangedReload": "The signing has changed in the meantime. Reload the page to see how it stands now.",
     "expiredGone": "Storage was destroyed when the retention timer ran out. The files are gone — the record remains, and it stays available in History.",
     "expiredGoneLink": "Open History",
     "validating": {

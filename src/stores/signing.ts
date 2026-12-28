@@ -157,6 +157,22 @@ function enc(s: string): string {
   return encodeURIComponent(s)
 }
 
+// The reasons a job fails that trying again cannot change, and the sentence each
+// one is told in. The last four end the signing itself: the envelope was closed,
+// or the slot signed, while the signer was confirming.
+const FINAL_FAILURES: Record<string, string> = {
+  'err:signing:timestampNotAuthorised': 'signing.error.timestampNotAuthorised',
+  'err:signing:envelopeCancelled': 'signing.error.envelopeCancelled',
+  'err:signing:envelopeDeclined': 'signing.error.envelopeDeclined',
+  'err:signing:envelopeExpired': 'signing.error.envelopeExpired',
+  'err:signing:slotSigned': 'signing.error.slotSigned',
+}
+
+// Whether "Try again" can help with a failure that is shown.
+export function retryHelps(errorKey: string | null): boolean {
+  return !errorKey || !Object.values(FINAL_FAILURES).includes(errorKey)
+}
+
 export const useSigningStore = defineStore('signing', () => {
   const phase = ref<SigningPhase>('idle')
   const errorKey = ref<string | null>(null)
@@ -192,7 +208,8 @@ export const useSigningStore = defineStore('signing', () => {
   // A job that ended FAILED: the reason's code decides the sentence, never the
   // provider's text, which is only shown under it.
   function failJob(reason?: SigningFailure): void {
-    if (reason?.code === 'err:signing:timestampNotAuthorised') fail('signing.error.timestampNotAuthorised')
+    const final = FINAL_FAILURES[reason?.code ?? '']
+    if (final) fail(final)
     else if (reason?.code === 'err:signing:providerRefused') fail('signing.error.providerRefused')
     else fail('signing.error.failed')
     providerMessage.value = reason?.providerMessage ?? ''

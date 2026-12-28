@@ -89,7 +89,7 @@ onMounted(async () => {
 // subtracts a chain an envelope covers, and it pages. A screen that took its
 // facts from there lost them the moment a workflow touched the document, and
 // rendered a completed signing as an unsigned draft.
-async function loadChain(): Promise<boolean> {
+async function loadChain(keepPage = false): Promise<boolean> {
   try {
     chain.value = await docs.chain(id.value)
     innerFiles.value = chain.value.innerFiles ?? []
@@ -102,7 +102,7 @@ async function loadChain(): Promise<boolean> {
 
     return true
   } catch (err) {
-    state.value = err instanceof ApiError && err.status === 404 ? 'missing' : 'error'
+    if (!keepPage) state.value = err instanceof ApiError && err.status === 404 ? 'missing' : 'error'
 
     return false
   }
@@ -429,6 +429,8 @@ const actionError = ref(false)
 // message instead of a blanket "something went wrong") and its trace id (a safe
 // support reference the operator can look up in the logs).
 const actionErrorCode = ref<string | null>(null)
+// Whether the page was read again after a refusal and shows the signing as it is now.
+const shownAsNow = ref(false)
 const actionErrorRef = ref<string | null>(null)
 const archiveFailed = ref(false)
 // The provider's own words about a refused archive timestamp.
@@ -455,6 +457,12 @@ function setActionError(e: unknown, action?: 'archive') {
 const actionErrorMsg = computed(() => {
   const code = actionErrorCode.value
   if (code === 'err:document:resultFrozen') return t('downloads.waitsForOthers')
+  // A cancel or a decline that met a signature being stored: it goes through a moment later.
+  if (code === 'err:envelope:finishing') return t('hub.cancelBusy')
+  // The signing had ended or moved on. A slot that no longer waits for its signer is not found.
+  if (code === 'err:envelope:invalidState' || code === 'err:envelope:notFound') {
+    return t(shownAsNow.value ? 'hub.signingChanged' : 'hub.signingChangedReload')
+  }
   if (archiveFailed.value) {
     if (code === 'err:document:headMoved' || code === 'err:document:chainAdvanced') {
       return t('hub.archiveError.changed')
@@ -597,6 +605,23 @@ async function refresh() {
   if (envelopeId.value) await envelopes.loadDetail(envelopeId.value)
 }
 
+// After a refused cancel or decline the signing may have ended, so the page reads it and
+// its document again. It changes whole or not at all: with one of the two unread, a
+// finished signing would stand beside a document still shown as a draft.
+async function rereadAfterRefusal() {
+  const before = { chain: chain.value, files: innerFiles.value, active: activeInner.value, detail: envelopes.detail }
+  shownAsNow.value = await loadChain(true)
+  if (!shownAsNow.value || !envelopeId.value) return
+  await envelopes.loadDetail(envelopeId.value)
+  if (envelopes.detailState !== 'error') return
+  shownAsNow.value = false
+  chain.value = before.chain
+  innerFiles.value = before.files
+  activeInner.value = before.active
+  envelopes.detail = before.detail
+  envelopes.detailState = 'ready'
+}
+
 // Both signing verbs enter the guided wizard at its Review step with this
 // document staged — the ceremony always starts from the beginning (review
 // before method), and adding co-signers is the same flow with recipients set.
@@ -624,6 +649,7 @@ async function doDecline() {
     await envelopes.declineSlot(envelopeId.value, mySlot.value.id)
     await refresh()
   } catch (e) {
+    await rereadAfterRefusal()
     setActionError(e)
   } finally {
     declining.value = false
@@ -639,6 +665,7 @@ async function doCancel() {
     await envelopes.cancel(envelopeId.value)
     await refresh()
   } catch (e) {
+    await rereadAfterRefusal()
     setActionError(e)
   } finally {
     cancelling.value = false

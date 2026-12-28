@@ -3,6 +3,18 @@
 Notable changes to this application, newest first, per release. This file is written for whoever
 deploys the portal or integrates against it.
 
+## v0.6.0
+
+**A signing that was closed while you were confirming is said to be closed.** When the sender cancels, one of the signers
+declines or the time runs out while a signer is confirming in their signing app or with their card, the signature is not
+added, and the page says which of these happened. A signature that had been added already is said to be there. None of
+these offers to try again. A cancel or a decline pressed while a signature is being added says so and asks to try again
+in a moment. A cancel or a decline that is refused reads the signing and its document again and says that
+the signing has changed: one that has ended meanwhile is shown as it is and no longer offers either. When it cannot be
+read again the page stays as it was and asks to be reloaded.
+
+Deploy in this order: the database, the envelope service, the signing service, then this app. Nothing else to do.
+
 ## v0.5.1
 
 **The eID card option says whether the computer is ready.** On the sign-in and signing pages a line under it reads
