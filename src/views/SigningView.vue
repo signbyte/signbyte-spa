@@ -10,7 +10,7 @@ import ExtensionMissingCard from '@/components/ExtensionMissingCard.vue'
 import ValidationReport from '@/components/ValidationReport.vue'
 import CardReadiness from '@/components/CardReadiness.vue'
 import { useSessionStore } from '@/stores/session'
-import { useSigningStore, type BeginInput, type Job, type SigningPhase } from '@/stores/signing'
+import { useSigningStore, retryHelps, type BeginInput, type Job, type SigningPhase } from '@/stores/signing'
 import { useDocumentsStore } from '@/stores/documents'
 import { useEnvelopesStore } from '@/stores/envelopes'
 import { readSigningCertificate, signDigest, hashFnForDigest } from '@/lib/webeid'
@@ -957,7 +957,7 @@ function goBack(): void {
         </p>
         <div class="mt-6 flex flex-wrap gap-3">
           <Button
-            v-if="signing.errorKey !== 'signing.error.timestampNotAuthorised'"
+            v-if="retryHelps(signing.errorKey)"
             variant="outline"
             size="sm"
             data-testid="retry-failed"

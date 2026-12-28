@@ -337,6 +337,10 @@
       "cardNotReady": "eID programma neatbildēja laikā. Iespējams, tā vēl tikai palaižas. Mēģiniet vēlreiz.",
       "timestampNotAuthorised": "Sertifikātam nav piekļuves laika zīmoga pakalpojumam. Atkārtots mēģinājums nepalīdzēs.",
       "providerRefused": "LVRTC parakstu nepieņēma. Dokuments nav mainīts.",
+      "envelopeCancelled": "Sūtītājs atcēla parakstīšanu, kamēr jūs apstiprinājāt. Jūsu paraksts netika pievienots.",
+      "envelopeDeclined": "Kāds no parakstītājiem atteicās parakstīt, kamēr jūs apstiprinājāt. Jūsu paraksts netika pievienots.",
+      "envelopeExpired": "Parakstīšanas termiņš beidzās, kamēr jūs apstiprinājāt. Jūsu paraksts netika pievienots.",
+      "slotSigned": "Šis paraksts jau ir pievienots.",
       "noDigest": "Pakalpojums neatgrieza neko parakstāmu. Lūdzu, mēģiniet vēlreiz.",
       "failed": "Parakstīšana neizdevās. Lūdzu, mēģiniet vēlreiz.",
       "timeout": "Parakstīšana aizņem ilgāku laiku nekā paredzēts. Drīz pārbaudiet savus dokumentus.",
@@ -616,6 +620,9 @@
       "notSameDocument": "Fails ar laika zīmogu nav tas pats dokuments, tāpēc nav saglabāts. Dokuments nav mainīts."
     },
     "downloadFrozen": "Notiek parakstīšana — dokuments būs pieejams lejupielādei, kad visas puses būs atbildējušas.",
+    "cancelBusy": "Šobrīd tiek pievienots paraksts. Mēģiniet vēlreiz pēc brīža.",
+    "signingChanged": "Parakstīšana pa to laiku ir mainījusies. Lapā redzams, kāda tā ir tagad.",
+    "signingChangedReload": "Parakstīšana pa to laiku ir mainījusies. Pārlādējiet lapu, lai redzētu, kāda tā ir tagad.",
     "expiredGone": "Krātuve tika dzēsta, kad beidzās glabāšanas termiņš. Faili ir zuduši — ieraksts saglabājas un ir pieejams vēsturē.",
     "expiredGoneLink": "Atvērt vēsturi",
     "validating": {

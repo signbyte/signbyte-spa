@@ -121,6 +121,28 @@ describe('SigningView — why a signing failed', () => {
   })
 })
 
+describe('SigningView — a signing that ended while the signer confirmed', () => {
+  it.each([
+    ['err:signing:envelopeCancelled', 'en', 'The sender cancelled this signing while you were confirming. Your signature was not added.'],
+    ['err:signing:envelopeCancelled', 'lv', 'Sūtītājs atcēla parakstīšanu, kamēr jūs apstiprinājāt. Jūsu paraksts netika pievienots.'],
+    ['err:signing:envelopeDeclined', 'en', 'One of the signers declined while you were confirming. Your signature was not added.'],
+    ['err:signing:envelopeDeclined', 'lv', 'Kāds no parakstītājiem atteicās parakstīt, kamēr jūs apstiprinājāt. Jūsu paraksts netika pievienots.'],
+    ['err:signing:envelopeExpired', 'en', 'The time to sign ran out while you were confirming. Your signature was not added.'],
+    ['err:signing:envelopeExpired', 'lv', 'Parakstīšanas termiņš beidzās, kamēr jūs apstiprinājāt. Jūsu paraksts netika pievienots.'],
+    ['err:signing:slotSigned', 'en', 'This signature has already been added.'],
+    ['err:signing:slotSigned', 'lv', 'Šis paraksts jau ir pievienots.'],
+  ] as const)('%s says what happened and offers no retry (%s)', async (code, locale, sentence) => {
+    status = { jobId: 'job-1', state: 'FAILED', error: { code, providerMessage: '' } }
+    const w = await open('&job=job-1', locale)
+
+    expect(w.text()).toContain(sentence)
+    expect(w.find('[data-testid="retry-failed"]').exists()).toBe(false)
+    expect(w.findAll('button')).toHaveLength(1)
+    // Nothing is begun again on its own.
+    expect(api.post).not.toHaveBeenCalled()
+  })
+})
+
 describe('SigningView — a card that does not answer', () => {
   function cardFails(code: string) {
     vi.mocked(readSigningCertificate).mockRejectedValue(Object.assign(new Error(code), { code }))

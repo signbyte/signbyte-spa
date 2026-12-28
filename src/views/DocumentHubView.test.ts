@@ -5,6 +5,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import { i18n } from '@/i18n'
 import { api, toApiError } from '@/lib/api'
 import AuditTrail from '@/components/AuditTrail.vue'
+import { useSessionStore } from '@/stores/session'
 import DocumentHubView from './DocumentHubView.vue'
 
 vi.mock('@/lib/api', async (importOriginal) => {
@@ -384,5 +385,180 @@ describe('DocumentHubView — what the page cannot show', () => {
     await open()
 
     expect(api.get).toHaveBeenCalledWith('/envelopes/env-sent')
+  })
+})
+
+describe('DocumentHubView — while a signature is being added', () => {
+  // A signing that is out: the sender's own, or one where it is the viewer's turn.
+  async function openOut(owner: string, locale: 'en' | 'lv') {
+    vi.mocked(api.get).mockImplementation(async (path: string) => {
+      if (path.endsWith('/chain')) return chain
+      if (path.includes('/preview')) return { documentId: 'head-1', renderable: false, mime: 'application/pdf' }
+      if (path === '/envelopes/env-1') {
+        return {
+          envelope: { id: 'env-1', status: 'in_progress', version: 1, owner, orderPolicy: 'parallel' },
+          slots: [{ id: 'slot-1', orderIndex: 0, status: 'pending', you: owner !== 'user-1' }],
+          documents: [],
+        }
+      }
+      if (path.startsWith('/envelopes')) return { envelopes: [{ id: 'env-1', status: 'in_progress' }] }
+
+      return root
+    })
+    vi.mocked(api.post).mockRejectedValue(toApiError(409, { code: 'err:envelope:finishing' }))
+    i18n.global.locale.value = locale
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useSessionStore().identity = {
+      sub: 'user-1',
+      name: 'Test Person',
+      loa: 'high',
+      loginMethod: 'webEid',
+      permittedFlows: ['webEid'],
+      canEseal: null,
+      seals: [],
+    }
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/documents/:id', name: 'document-hub', component: DocumentHubView }],
+    })
+    await router.push('/documents/head-1')
+    await router.isReady()
+    const w = mount(DocumentHubView, {
+      global: { plugins: [pinia, router, i18n], stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+
+    return w
+  }
+
+  it.each([
+    ['en', 'A signature is being added right now. Try again in a moment.'],
+    ['lv', 'Šobrīd tiek pievienots paraksts. Mēģiniet vēlreiz pēc brīža.'],
+  ] as const)('a cancel is told to try again in a moment (%s)', async (locale, sentence) => {
+    const w = await openOut('user-1', locale)
+    await button(w, i18n.global.t('envelopes.actions.cancel'))!.trigger('click')
+    await button(w, i18n.global.t('envelopes.actions.cancelYes'))!.trigger('click')
+    await flushPromises()
+
+    expect(api.post).toHaveBeenCalledWith('/envelopes/env-1/cancel')
+    expect(w.get('[role="alert"]').text()).toBe(sentence)
+  })
+
+  it.each([
+    ['en', 'A signature is being added right now. Try again in a moment.'],
+    ['lv', 'Šobrīd tiek pievienots paraksts. Mēģiniet vēlreiz pēc brīža.'],
+  ] as const)('a decline is told the same (%s)', async (locale, sentence) => {
+    const w = await openOut('someone-else', locale)
+    await button(w, i18n.global.t('envelopes.actions.decline'))!.trigger('click')
+    await button(w, i18n.global.t('envelopes.actions.declineYes'))!.trigger('click')
+    await flushPromises()
+
+    expect(api.post).toHaveBeenCalledWith('/envelopes/env-1/slots/slot-1/decline')
+    expect(w.get('[role="alert"]').text()).toBe(sentence)
+  })
+
+  // Not signed here yet, as a document that is out for signing is.
+  const UNSIGNED = { ...CHAIN, status: 'received', hasSignatures: false, platformSigned: false, preservationClass: null }
+
+  it.each(['the document', 'the signing'])('a refused cancel stays on the page when %s cannot be read again', async (what) => {
+    chain = UNSIGNED
+    const w = await openOut('user-1', 'en')
+    const read = vi.mocked(api.get).getMockImplementation()!
+    vi.mocked(api.get).mockImplementation(async (path: string) => {
+      if (what === 'the document' && path.endsWith('/chain')) throw toApiError(502, {})
+      if (what === 'the signing' && path === '/envelopes/env-1') throw toApiError(502, {})
+
+      return read(path)
+    })
+    vi.mocked(api.post).mockRejectedValue(toApiError(409, { code: 'err:envelope:finishing' }))
+    await button(w, i18n.global.t('envelopes.actions.cancel'))!.trigger('click')
+    await button(w, i18n.global.t('envelopes.actions.cancelYes'))!.trigger('click')
+    await flushPromises()
+
+    expect(w.get('[role="alert"]').text()).toBe('A signature is being added right now. Try again in a moment.')
+    expect(button(w, i18n.global.t('envelopes.actions.cancel'))).toBeDefined()
+    expect(button(w, i18n.global.t('hub.act.sign'))).toBeUndefined()
+  })
+
+  // The signing as it is once the last signature has landed.
+  const COMPLETED = {
+    envelope: { id: 'env-1', status: 'completed', version: 2, owner: 'user-1', orderPolicy: 'parallel' },
+    slots: [{ id: 'slot-1', orderIndex: 0, status: 'signed', you: false }],
+    documents: [],
+  }
+
+  it.each([
+    ['the document', 'en', 'The signing has changed in the meantime. Reload the page to see how it stands now.'],
+    ['the signing', 'en', 'The signing has changed in the meantime. Reload the page to see how it stands now.'],
+    ['the document', 'lv', 'Parakstīšana pa to laiku ir mainījusies. Pārlādējiet lapu, lai redzētu, kāda tā ir tagad.'],
+  ] as const)('a signing that ended is never shown half when %s cannot be read again (%s)', async (what, locale, sentence) => {
+    chain = UNSIGNED
+    const w = await openOut('user-1', locale)
+    const shown = w.get('main, div').text()
+    const read = vi.mocked(api.get).getMockImplementation()!
+    vi.mocked(api.get).mockImplementation(async (path: string) => {
+      if (path.endsWith('/chain')) {
+        if (what === 'the document') throw toApiError(502, {})
+        return CHAIN
+      }
+      if (path === '/envelopes/env-1') {
+        if (what === 'the signing') throw toApiError(502, {})
+        return COMPLETED
+      }
+
+      return read(path)
+    })
+    vi.mocked(api.post).mockRejectedValue(toApiError(409, { code: 'err:envelope:invalidState' }))
+    await button(w, i18n.global.t('envelopes.actions.cancel'))!.trigger('click')
+    await button(w, i18n.global.t('envelopes.actions.cancelYes'))!.trigger('click')
+    await flushPromises()
+
+    expect(w.get('[role="alert"]').text()).toBe(sentence)
+    expect(w.get('main, div').text().replace(sentence, '').replace(/\s+/g, '')).toBe(shown.replace(/\s+/g, ''))
+  })
+
+  it('a decline of a slot that no longer waits says that the signing has changed', async () => {
+    const w = await openOut('someone-else', 'en')
+    vi.mocked(api.post).mockRejectedValue(toApiError(404, { code: 'err:envelope:notFound' }))
+    await button(w, i18n.global.t('envelopes.actions.decline'))!.trigger('click')
+    await button(w, i18n.global.t('envelopes.actions.declineYes'))!.trigger('click')
+    await flushPromises()
+
+    expect(w.get('[role="alert"]').text()).toBe(
+      'The signing has changed in the meantime. The page shows how it stands now.',
+    )
+  })
+
+  it('a cancel refused because the signing has ended shows the signed document', async () => {
+    chain = UNSIGNED
+    const w = await openOut('user-1', 'en')
+    expect(w.text()).toContain('None yet')
+    chain = CHAIN
+    const read = vi.mocked(api.get).getMockImplementation()!
+    vi.mocked(api.get).mockImplementation(async (path: string) => {
+      if (path === '/envelopes/env-1') {
+        return {
+          envelope: { id: 'env-1', status: 'completed', version: 2, owner: 'user-1', orderPolicy: 'parallel' },
+          slots: [{ id: 'slot-1', orderIndex: 0, status: 'signed', you: false }],
+          documents: [],
+        }
+      }
+      if (path === '/envelopes' || path.startsWith('/envelopes?')) return { envelopes: [{ id: 'env-1', status: 'completed' }] }
+
+      return read(path)
+    })
+    vi.mocked(api.post).mockRejectedValue(toApiError(409, { code: 'err:envelope:invalidState' }))
+    await button(w, i18n.global.t('envelopes.actions.cancel'))!.trigger('click')
+    await button(w, i18n.global.t('envelopes.actions.cancelYes'))!.trigger('click')
+    await flushPromises()
+
+    expect(button(w, i18n.global.t('envelopes.actions.cancel'))).toBeUndefined()
+    expect(button(w, i18n.global.t('hub.act.sign'))).toBeUndefined()
+    expect(w.text()).not.toContain('None yet')
+    expect(button(w, 'Download signed document')).toBeDefined()
+    expect(w.get('[role="alert"]').text()).toBe(
+      'The signing has changed in the meantime. The page shows how it stands now.',
+    )
   })
 })

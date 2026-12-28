@@ -281,4 +281,17 @@ describe('signing store', () => {
 
     expect(mockDownload).toHaveBeenCalledWith('/documents/cont-1/download')
   })
+
+  it.each([
+    ['err:signing:envelopeCancelled', 'signing.error.envelopeCancelled'],
+    ['err:signing:envelopeDeclined', 'signing.error.envelopeDeclined'],
+    ['err:signing:envelopeExpired', 'signing.error.envelopeExpired'],
+    ['err:signing:slotSigned', 'signing.error.slotSigned'],
+  ])('a job ended with %s has its own sentence', (code, key) => {
+    const store = useSigningStore()
+    store.failJob({ code })
+
+    expect(store.phase).toBe('failed')
+    expect(store.errorKey).toBe(key)
+  })
 })
