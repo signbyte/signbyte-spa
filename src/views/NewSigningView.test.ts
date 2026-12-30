@@ -213,3 +213,120 @@ describe('NewSigningView — a refused send', () => {
     expect(alert.find('a').exists()).toBe(false)
   })
 })
+
+// An opened draft, on the step where a co-signer is invited. Codes are made of repeated
+// digits at run time: nothing here may look like a person's code.
+async function inviting() {
+  vi.mocked(api.get).mockImplementation(async (path: string) => {
+    if (path.includes('/preview')) return { documentId: 'doc-1', renderable: false }
+    if (path.startsWith('/envelopes')) return { envelopes: [] }
+
+    return { id: 'doc-1', filename: 'a.pdf', mime: 'application/pdf' }
+  })
+  vi.mocked(api.post).mockResolvedValue({ id: 'env-1', status: 'draft', version: 1, slotIds: ['slot-1', 'slot-2'] })
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/sign/new', name: 'sign-new', component: NewSigningView },
+      { path: '/documents/:id', name: 'document-hub', component: { template: '<div />' } },
+      { path: '/:rest(.*)*', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/sign/new?doc=doc-1')
+  await router.isReady()
+  const w = mount(NewSigningView, {
+    global: {
+      plugins: [pinia, router, i18n],
+      stubs: { AppShell: { template: '<div><slot /></div>' }, SigningStepper: true },
+    },
+  })
+  await flushPromises()
+  const press = async (label: string) => {
+    await w.findAll('button').find((b) => b.text() === label)!.trigger('click')
+    await flushPromises()
+  }
+  await press('Looks correct — continue')
+  await press('Add a co-signer')
+  const field = w.get<HTMLInputElement>('#cosigner')
+  const country = w.get<HTMLSelectElement>('select')
+
+  return {
+    w,
+    field,
+    country,
+    type: async (code: string) => {
+      await field.setValue(code)
+      await field.trigger('blur')
+    },
+    // The co-signer's place in the signing, as it is sent.
+    sent: async () => {
+      await press('Continue')
+      await press('Send for signing')
+      const made = vi.mocked(api.post).mock.calls.find(([path]) => path === '/envelopes')
+
+      return (made?.[1] as { slots: { identityRef?: string; country?: string }[] }).slots[1]
+    },
+  }
+}
+
+describe('NewSigningView — the co-signer’s code keeps the country it names', () => {
+  const digits = '3'.repeat(11)
+
+  it('moves the choice to the country of a cross-border code', async () => {
+    const { field, country, type, sent } = await inviting()
+
+    await type(`EE/LV/${digits}`)
+
+    expect(country.element.value).toBe('EE')
+    expect(field.element.value).toBe(digits)
+    expect(await sent()).toMatchObject({ identityRef: digits, country: 'EE' })
+  })
+
+  it('keeps a country the list does not offer in the field', async () => {
+    const { w, field, country, type, sent } = await inviting()
+
+    await type(`PNOGB-${digits}`)
+
+    expect(country.element.value).toBe('LV')
+    expect(field.element.value).toBe(`PNOGB-${digits}`)
+    expect(w.find('#cosigner-error').exists()).toBe(false)
+    expect(await sent()).toMatchObject({ identityRef: `PNOGB-${digits}`, country: 'LV' })
+  })
+
+  it.each([`PNOGB-${digits}`, `PNOIT-ABCDEF${'3'.repeat(10)}`])(
+    'stays the same person when the field is left a second time: %s',
+    async (code) => {
+      const { w, field, type } = await inviting()
+
+      await type(code)
+      await field.trigger('blur')
+
+      expect(field.element.value).toBe(code)
+      expect(w.find('#cosigner-error').exists()).toBe(false)
+    },
+  )
+
+  it('follows a full code of an offered country, and leaves plain digits to the choice', async () => {
+    const { field, country, type } = await inviting()
+
+    await type(`PNOEE-${digits}`)
+    expect([country.element.value, field.element.value]).toEqual(['EE', digits])
+
+    await country.setValue('LV')
+    expect([country.element.value, field.element.value]).toEqual(['LV', `${'3'.repeat(6)}-${'3'.repeat(5)}`])
+  })
+
+  it.each([
+    ['PNOEE-123', 'An Estonian personal code has 11 digits — this one has 3.'],
+    ['LT/LV/12A', 'A Lithuanian personal code is written in digits only.'],
+    ['123', 'A Latvian personal code has 11 digits — this one has 3.'],
+  ])('explains a refusal of %s by the code’s own country', async (typed, sentence) => {
+    const { w, type } = await inviting()
+
+    await type(typed)
+
+    expect(w.get('#cosigner-error').text()).toBe(sentence)
+  })
+})

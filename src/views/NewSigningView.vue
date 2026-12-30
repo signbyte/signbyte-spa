@@ -472,25 +472,26 @@ const countryOptions = computed(() => countryGroups(locale.value))
 const coSignerPlaceholder = computed(() => placeholderFor(coSignerCountry.value))
 
 // What the field shows once it is left: every way of writing one code becomes the one the
-// platform will use. A code that named its own country moves the dropdown to that country,
-// so the two controls never disagree about who is being invited.
+// platform will use. The dropdown follows the code's own country when the list offers it.
+// When it does not, the dropdown stays and the field keeps the country instead, so the two
+// controls together always name the person who was typed.
 function settleCoSigner() {
   const parsed = coSignerCode.value
   if (!parsed.ok) return
-  if (parsed.code.countryFromValue && isSigningCountry(parsed.code.country)) {
-    coSignerCountry.value = parsed.code.country
-  }
-  coSigner.value = collapsedInput(parsed.code)
+  if (isSigningCountry(parsed.code.country)) coSignerCountry.value = parsed.code.country
+  coSigner.value = collapsedInput(parsed.code, coSignerCountry.value)
 }
 
-// Why a code cannot be used, said in a way somebody can act on. The country is named
-// grammatically where this language has a word for it, and by its own name where it does
-// not — so a country gaining a shape rule can never leave a sentence half-translated.
+// Why a code cannot be used, said in a way somebody can act on. The country named is the
+// one whose format refused the code: the code's own where it names one, not the chosen one.
+// It is named grammatically where this language has a word for it, and by its own name where
+// it does not — so a country gaining a shape rule can never leave a sentence half-translated.
 const coSignerMessage = computed(() => {
   const parsed = coSignerCode.value
   if (parsed.ok) return ''
-  const word = COUNTRY_WORD[locale.value]?.[coSignerCountry.value]
-  const country = countryName(coSignerCountry.value)
+  const refusedBy = parsed.country ?? coSignerCountry.value
+  const word = COUNTRY_WORD[locale.value]?.[refusedBy]
+  const country = countryName(refusedBy)
   switch (parsed.problem) {
     case 'length':
       return word

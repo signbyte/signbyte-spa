@@ -202,22 +202,53 @@ describe('what a person sees', () => {
 
   it('collapses the field to the national code, leaving the country to its own control', () => {
     const r = parseIdentityCode(`PNOLV-${LV_WRITTEN}`, 'LV')
-    expect(r.ok && collapsedInput(r.code)).toBe(LV_WRITTEN)
+    expect(r.ok && collapsedInput(r.code, 'LV')).toBe(LV_WRITTEN)
     const ee = parseIdentityCode(`PNOEE-${EE_BARE}`, 'LV')
-    expect(ee.ok && collapsedInput(ee.code)).toBe(EE_BARE)
+    expect(ee.ok && collapsedInput(ee.code, 'EE')).toBe(EE_BARE)
+  })
+
+  it('keeps the country in the field when the control beside it shows another one', () => {
+    const ee = parseIdentityCode(`EE/LV/${EE_BARE}`, 'LV')
+    expect(ee.ok && collapsedInput(ee.code, 'LV')).toBe(`PNOEE-${EE_BARE}`)
+    const gb = parseIdentityCode(`PNOGB-${OTHER}`, 'LV')
+    expect(gb.ok && collapsedInput(gb.code, 'LV')).toBe(`PNOGB-${OTHER}`)
   })
 
   it('keeps a non-personal-number whole in the field, because its type is part of it', () => {
     const r = parseIdentityCode(`PASSK-P${'3'.repeat(7)}`, 'LV')
-    expect(r.ok && collapsedInput(r.code)).toBe(`PASSK-P${'3'.repeat(7)}`)
+    expect(r.ok && collapsedInput(r.code, 'LV')).toBe(`PASSK-P${'3'.repeat(7)}`)
+    expect(r.ok && collapsedInput(r.code, 'SK')).toBe(`PASSK-P${'3'.repeat(7)}`)
   })
 
-  it('round-trips what the field itself collapsed to', () => {
-    const r = parseIdentityCode(LV_BARE, 'LV')
-    expect(r.ok).toBe(true)
-    if (!r.ok) return
-    const again = parseIdentityCode(collapsedInput(r.code), 'LV')
-    expect(again.ok && again.stored).toBe(r.stored)
+  // Whatever the field was left with has to be read again as the same person, whichever
+  // country stands beside it.
+  it.each([
+    ['a national code', () => LV_BARE],
+    ['a code naming its country', () => `PNOEE-${EE_BARE}`],
+    ['a cross-border code', () => `EE/LV/${EE_BARE}`],
+    ['a cross-border code around a full one', () => `EE/LV/PNOEE-${EE_BARE}`],
+    ['a code of a country that is not offered', () => `PNOGB-${OTHER}`],
+    ['a personal number that opens with letters', () => `PNOIT-ABCDEF${'3'.repeat(10)}`],
+    ['a passport', () => `PASSK-P${'3'.repeat(7)}`],
+  ])('reads %s back as the same person after the field collapsed it', (_, typed) => {
+    for (const beside of ['LV', 'EE', 'IT', 'PT']) {
+      const r = parseIdentityCode(typed(), 'LV')
+      expect(r.ok).toBe(true)
+      if (!r.ok) return
+      const again = parseIdentityCode(collapsedInput(r.code, beside), beside)
+      expect(again.ok && again.stored).toBe(r.stored)
+    }
+  })
+
+  it('names the country whose format refused a code, which is the code\'s own', () => {
+    const short = parseIdentityCode('PNOEE-123', 'LV')
+    expect(!short.ok && short.problem).toBe('length')
+    expect(!short.ok && short.country).toBe('EE')
+    const letters = parseIdentityCode(`EE/LV/${'3'.repeat(10)}A`, 'LV')
+    expect(!letters.ok && letters.problem).toBe('digits')
+    expect(!letters.ok && letters.country).toBe('EE')
+    const chosen = parseIdentityCode('123', 'LT')
+    expect(!chosen.ok && chosen.country).toBe('LT')
   })
 
   it('offers an example only for a country whose format is known', () => {

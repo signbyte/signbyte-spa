@@ -3,6 +3,21 @@
 Notable changes to this application, newest first, per release. This file is written for whoever
 deploys the portal or integrates against it.
 
+## v0.6.1
+
+**A co-signer's code keeps the country it names.** A cross-border code (`EE/LV/…`), or a code of a country the list does
+not offer (`PNOGB-…`), lost its country when the field was left, and its digits were read again as a code of the country
+chosen beside it. With Latvia chosen, an Estonian code became a Latvian one: somebody else's. Now the country beside the
+field follows the code, and a country the list does not offer stays in the field with the code.
+
+- A code that is too short, or has letters where only digits belong, is explained by its own country's rule, not by the
+  chosen country's.
+- A full code whose personal number begins with letters (`PNOIT-…`) can be used: before, leaving the field cut its
+  beginning off and the step could not be finished.
+
+After you deploy: an invitation that is already sent does not change. If co-signers were invited with such codes, check
+the code shown on the document's page, and cancel a signing that went to the wrong person.
+
 ## v0.6.0
 
 **A signing that was closed while you were confirming is said to be closed.** When the sender cancels, one of the signers
