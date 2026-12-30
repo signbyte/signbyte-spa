@@ -10,7 +10,7 @@ import OrderableList from '@/components/OrderableList.vue'
 import ConfirmUnsignedFiles from '@/components/ConfirmUnsignedFiles.vue'
 import UnsignedFileStrip from '@/components/UnsignedFileStrip.vue'
 import UnsignedFileTag from '@/components/UnsignedFileTag.vue'
-import { markedNames, shownName } from '@/lib/unsigned-files'
+import { markedNames, namesMarkedInside, shownName } from '@/lib/unsigned-files'
 import { useFileConfirmationsStore } from '@/stores/fileConfirmations'
 import { useDocumentsStore, type InnerFile } from '@/stores/documents'
 import { ApiError } from '@/lib/api'
@@ -56,6 +56,7 @@ interface Staged {
   sourceId?: string
   innerName?: string
   notSignedByAll?: boolean
+  holdsUnsignedFile?: boolean
 }
 const staged = ref<Staged[]>([])
 const selectedDocs = computed(() => staged.value) // the ordered staged list the UI renders
@@ -89,6 +90,7 @@ function innerToStaged(f: InnerFile): Staged {
     size: f.size ?? 0,
     innerName: f.name,
     notSignedByAll: f.notSignedByAll,
+    holdsUnsignedFile: f.holdsUnsignedFile,
   }
 }
 
@@ -432,6 +434,7 @@ async function removeStaged(item: Staged) {
   }
   const previous = staged.value
   staged.value = next
+  confirmations.withdraw(containerId.value, item.name)
   if (!(await reconcile())) await undoChange(previous)
 }
 
@@ -640,6 +643,7 @@ function toRecipients() {
 
 // Leaving the review of a container with files not everybody has signed asks first.
 const markedFiles = computed(() => markedNames(staged.value))
+const markedInside = computed(() => namesMarkedInside(staged.value))
 const asking = ref(false)
 const continueButton = ref<{ $el: HTMLElement } | null>(null)
 
@@ -985,14 +989,14 @@ async function onDownload() {
           >
             <span class="block truncate">{{ i + 1 }} · {{ shownName(d.name) }}</span>
             <!-- Its own light ground: the mark stays readable on the selected, dark pill. -->
-            <UnsignedFileTag v-if="d.notSignedByAll" class="mt-1 rounded-chip bg-amber-bg px-1.5 py-0.5 font-sans" />
+            <UnsignedFileTag v-if="d.notSignedByAll" :inside="d.holdsUnsignedFile" class="mt-1 rounded-chip bg-amber-bg px-1.5 py-0.5 font-sans" />
           </button>
         </div>
 
         <!-- Review-only preview: the inert page images the user reads before signing,
              rendered on their behalf by the sandboxed preview service. Falls back to
              download-to-review for a type that cannot be rendered. -->
-        <UnsignedFileStrip v-if="activeStaged?.notSignedByAll" class="mt-4" />
+        <UnsignedFileStrip v-if="activeStaged?.notSignedByAll" :inside="activeStaged.holdsUnsignedFile" class="mt-4" />
 
         <DocumentPreview
           :key="activeKey"
@@ -1007,6 +1011,7 @@ async function onDownload() {
           v-if="asking"
           class="mt-6"
           :files="markedFiles"
+          :inside="markedInside"
           :label="t('newSigning.review.continue')"
           @confirm="confirmFiles"
           @cancel="cancelFiles"

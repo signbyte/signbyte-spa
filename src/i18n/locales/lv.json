@@ -566,11 +566,15 @@
     "band": "Konteiners satur neparakstītu failu. | Konteiners satur neparakstītus failus.",
     "how": "Salīdzināts ar to, kādus failus nosauc paraksti. Vai paraksti ir derīgi, pasaka pārbaude.",
     "row": "Nav parakstījuši visi",
+    "rowInside": "Tajā ir neparakstīts fails",
     "strip": "Šo failu nav parakstījuši visi, kas ir parakstījuši konteineru.",
+    "stripInside": "Šis ir parakstīts konteiners, un tajā ir fails, ko nav parakstījuši visi.",
     "ask": "Failu {files} nav parakstījuši visi. Jūsu paraksts attieksies arī uz to. | Failus {files} nav parakstījuši visi. Jūsu paraksts attieksies arī uz tiem.",
+    "askInside": "Konteinerā {files} ir fails, ko nav parakstījuši visi. Jūsu paraksts attieksies arī uz to. | Konteineros {files} ir faili, ko nav parakstījuši visi. Jūsu paraksts attieksies arī uz tiem.",
     "yes": "Saprotu, parakstu visus failus",
     "no": "Atcelt",
-    "report": "Failu {files} nav parakstījuši visi. | Failus {files} nav parakstījuši visi."
+    "report": "Failu {files} nav parakstījuši visi. | Failus {files} nav parakstījuši visi.",
+    "reportInside": "Konteinerā {files} ir fails, ko nav parakstījuši visi. | Konteineros {files} ir faili, ko nav parakstījuši visi."
   },
   "hub": {
     "eyebrow": "Dokuments",
@@ -685,7 +689,8 @@
     "cancelled": "Aploksne atcelta",
     "validated": "Paraksti pārbaudīti",
     "archived": "Pievienots kvalificēts arhīva laika zīmogs",
-    "confirmedFiles": "{name} apstiprināja, ka paraksta arī {files}, ko nav parakstījuši visi"
+    "confirmedFiles": "{name} apstiprināja, ka paraksta arī {files}, ko nav parakstījuši visi",
+    "confirmedInside": "{name} apstiprināja, ka paraksta arī {files}, kur ir fails, ko nav parakstījuši visi"
   },
   "level": {
     "QESIG": "Kvalificēts paraksts",

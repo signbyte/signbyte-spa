@@ -1,7 +1,24 @@
-// Files of a signed container that not every one of its signatures covers. The
-// service says which; a service that says nothing means that nothing is marked.
-export function markedNames(files?: readonly { name: string; notSignedByAll?: boolean }[]): string[] {
+interface ListedFile {
+  name: string
+  notSignedByAll?: boolean
+  holdsUnsignedFile?: boolean
+}
+
+// Files that not everybody has signed: not every signature of the container covers
+// them, or they are signed containers themselves and hold such a file. The service
+// says which; a service that says nothing means that nothing is marked.
+export function markedNames(files?: readonly ListedFile[]): string[] {
   return (files ?? []).filter((f) => f.notSignedByAll).map((f) => f.name)
+}
+
+// Those of the marked files that are marked for what is inside them.
+export function namesMarkedInside(files?: readonly ListedFile[]): string[] {
+  return (files ?? []).filter((f) => f.notSignedByAll && f.holdsUnsignedFile).map((f) => f.name)
+}
+
+// Marked files by what is said of them: a file itself, or what is inside it.
+export function partMarked(files: readonly string[], inside: readonly string[] = []): { own: string[]; inside: string[] } {
+  return { own: files.filter((f) => !inside.includes(f)), inside: files.filter((f) => inside.includes(f)) }
 }
 
 // A file's name as it is shown. A direction control in it would turn the sentence

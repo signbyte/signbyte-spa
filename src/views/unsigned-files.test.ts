@@ -7,6 +7,7 @@ import { i18n } from '@/i18n'
 import { api, toApiError } from '@/lib/api'
 import { readSigningCertificate, signDigest } from '@/lib/webeid'
 import { useSessionStore } from '@/stores/session'
+import { useFileConfirmationsStore } from '@/stores/fileConfirmations'
 import VerifyPanel from '@/components/VerifyPanel.vue'
 import DocumentHubView from './DocumentHubView.vue'
 import NewSigningView from './NewSigningView.vue'
@@ -39,6 +40,7 @@ interface File {
   mediaType: string
   size: number
   notSignedByAll?: boolean
+  holdsUnsignedFile?: boolean
 }
 const file = (name: string, notSignedByAll?: boolean): File => ({
   name,
@@ -772,5 +774,123 @@ describe('the public check page', () => {
 
     expect(w.find('[data-testid="unsigned-files-line"]').exists()).toBe(false)
     expect(w.findAll('[data-testid="included-file"]').map((f) => f.text())).toEqual([COVERED])
+  })
+})
+
+describe('a signed container beside other files', () => {
+  const INNER = 'counterparty.asice'
+  const inner = { ...file(INNER, true), mediaType: 'application/vnd.etsi.asic-e+zip', holdsUnsignedFile: true }
+  const draft = (files: File[]) => container(files, { status: 'received', hasSignatures: false })
+  const said = (w: Shown) =>
+    question(w)
+      .findAll('p span.block')
+      .map((e) => e.text())
+      .join(' ')
+
+  it.each([
+    [
+      'en',
+      'It holds an unsigned file',
+      'This is a signed container, and it holds a file that not everybody has signed.',
+      'The container counterparty.asice holds a file that not everybody has signed. Your signature will cover it too.',
+      'Start signing',
+    ],
+    [
+      'lv',
+      'Tajā ir neparakstīts fails',
+      'Šis ir parakstīts konteiners, un tajā ir fails, ko nav parakstījuši visi.',
+      'Konteinerā counterparty.asice ir fails, ko nav parakstījuši visi. Jūsu paraksts attieksies arī uz to.',
+      'Sākt parakstīšanu',
+    ],
+  ] as const)('is marked and asked about for the file inside it (%s)', async (locale, row, strip, ask, start) => {
+    chain = draft([file(COVERED), inner])
+    const w = await hub(person(), locale)
+
+    expect(w.findAll('[data-testid="unsigned-file-tag"]').map((e) => e.text())).toEqual([row])
+    expect(tagged(w)[0]).toContain(INNER)
+    await w.findAll('[role="button"]').find((r) => r.text().includes(INNER))!.trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="unsigned-file-strip"]').text()).toBe(strip)
+
+    await press(w, start)
+    expect(said(w)).toBe(ask)
+  })
+
+  it('is asked about beside a file that not everybody has signed', async () => {
+    chain = container([file(COVERED), file(UNSIGNED, true), inner, { ...inner, name: 'other.edoc' }])
+    const w = await hub(person(), 'lv')
+
+    expect(w.findAll('[data-testid="unsigned-file-tag"]').map((e) => e.text())).toEqual([
+      'Nav parakstījuši visi',
+      'Tajā ir neparakstīts fails',
+      'Tajā ir neparakstīts fails',
+    ])
+    await press(w, 'Sākt parakstīšanu')
+    expect(said(w)).toBe(
+      'Failu Annex_1.pdf nav parakstījuši visi. Jūsu paraksts attieksies arī uz to. ' +
+        'Konteineros counterparty.asice, other.edoc ir faili, ko nav parakstījuši visi. Jūsu paraksts attieksies arī uz tiem.',
+    )
+  })
+
+  it('is confirmed on the signing page by its own name', async () => {
+    chain = draft([file(COVERED), inner])
+    const w = await signingPage()
+    expect(said(w)).toContain('The container counterparty.asice holds a file')
+    expect(api.post).not.toHaveBeenCalled()
+
+    await press(w, 'I understand, sign all files')
+    expect(signBodies().at(0)?.confirmedFiles).toEqual([INNER])
+  })
+
+  it('stands in the trail as what it is', async () => {
+    chain = container([file(COVERED), file(UNSIGNED, true), inner], { platformSigned: true })
+    envelopeStatus = 'completed'
+    slot = { ...slot, status: 'signed', signedAt: '2026-01-02T10:00:00Z', confirmedFiles: [UNSIGNED, INNER] }
+    const w = await hub(person(), 'en', '?env=env-1')
+    await press(w, 'Show all')
+
+    expect(w.text()).toContain('Test Person confirmed signing Annex_1.pdf too, which not everybody had signed')
+    expect(w.text()).toContain(
+      'Test Person confirmed signing counterparty.asice too, with a file inside that not everybody had signed',
+    )
+  })
+
+  it('stands in the report as what it is', async () => {
+    chain = container([file(COVERED), file(UNSIGNED, true), inner])
+    const w = await hub()
+    await press(w, 'Validate signatures')
+
+    expect(w.get('[data-testid="unsigned-files-line"]').text()).toBe(
+      'Not everybody has signed Annex_1.pdf. The container counterparty.asice holds a file that not everybody has signed.',
+    )
+    const listed = w.findAll('[data-testid="included-file"]').map((e) => e.text().replace(/\s+/g, ' '))
+    expect(listed).toEqual([
+      COVERED,
+      expect.stringMatching(/^Annex_1\.pdf ?Not signed by everybody$/),
+      expect.stringMatching(/^counterparty\.asice ?It holds an unsigned file$/),
+    ])
+  })
+
+  it('is asked about anew after it was taken out of the draft', async () => {
+    chain = draft([file(COVERED), file(SECOND), inner])
+    const answers = vi.mocked(api.post).getMockImplementation()!
+    vi.mocked(api.post).mockImplementation(async (path: string, ...rest) =>
+      path.endsWith('/rebundle') ? draft([file(COVERED), file(SECOND)]) : answers(path, ...rest),
+    )
+    const w = await show(NewSigningView, '/sign/new?doc=doc-1', person())
+    expect(tagged(w)[0]).toContain('It holds an unsigned file')
+    await press(w, 'Looks correct — continue')
+    expect(said(w)).toContain('The container counterparty.asice holds a file')
+    await press(w, 'I understand, sign all files')
+    const store = useFileConfirmationsStore()
+    expect(store.isConfirmed(['doc-1'], [INNER])).toBe(true)
+
+    await press(w, 'Back')
+    await press(w, 'Back')
+    await w.findAll('[aria-label="Remove file"]')[2].trigger('click')
+    await flushPromises()
+
+    expect(posted('/rebundle').map(([, body]) => body)).toEqual([{ entries: [{ name: COVERED }, { name: SECOND }] }])
+    expect(store.isConfirmed(['doc-1'], [INNER])).toBe(false)
   })
 })

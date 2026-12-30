@@ -10,7 +10,7 @@ import ExtensionMissingCard from '@/components/ExtensionMissingCard.vue'
 import ValidationReport from '@/components/ValidationReport.vue'
 import CardReadiness from '@/components/CardReadiness.vue'
 import ConfirmUnsignedFiles from '@/components/ConfirmUnsignedFiles.vue'
-import { FILES_NOT_SIGNED_BY_ALL, markedNames } from '@/lib/unsigned-files'
+import { FILES_NOT_SIGNED_BY_ALL, markedNames, namesMarkedInside } from '@/lib/unsigned-files'
 import { useFileConfirmationsStore } from '@/stores/fileConfirmations'
 import { useSessionStore } from '@/stores/session'
 import { useSigningStore, retryHelps, type BeginInput, type Job, type SigningPhase } from '@/stores/signing'
@@ -139,12 +139,15 @@ async function beginJob(input: BeginInput): Promise<Job> {
 // The files of the document that not everybody has signed. A signing that reaches
 // this screen past the question (a bookmark, a reload) is asked here.
 const markedFiles = ref<string[]>([])
+const markedInside = ref<string[]>([])
 // False when they could not be read.
 async function readMarkedFiles(): Promise<boolean> {
   try {
     if (!signedDocumentId.value) await envelopes.loadDetail(envelopeId.value)
     if (!signedDocumentId.value) return false
-    markedFiles.value = markedNames((await docs.get(signedDocumentId.value)).innerFiles)
+    const { innerFiles } = await docs.get(signedDocumentId.value)
+    markedFiles.value = markedNames(innerFiles)
+    markedInside.value = namesMarkedInside(innerFiles)
 
     return true
   } catch {
@@ -778,6 +781,7 @@ function goBack(): void {
       v-if="showReport && signing.validation"
       :validation="signing.validation"
       :not-signed-by-all="markedFiles"
+      :marked-inside="markedInside"
       @back="showReport = false"
     />
 
@@ -889,6 +893,7 @@ function goBack(): void {
             v-if="asking"
             class="mt-6"
             :files="markedFiles"
+            :inside="markedInside"
             :label="t('signing.signCta')"
             @confirm="confirmFiles"
             @cancel="cancelFiles"

@@ -25,5 +25,11 @@ export const useFileConfirmationsStore = defineStore('fileConfirmations', () => 
     })
   }
 
-  return { confirm, isConfirmed }
+  // A file taken out of a draft: another one of its name is asked about anew.
+  function withdraw(documentId: string, file: string): void {
+    const confirmed = answers.value.get(key(documentId))
+    if (confirmed) answers.value.set(key(documentId), confirmed.filter((f) => f !== file))
+  }
+
+  return { confirm, isConfirmed, withdraw }
 })

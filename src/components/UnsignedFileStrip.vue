@@ -3,7 +3,9 @@ import { useI18n } from 'vue-i18n'
 import WarningIcon from '@/components/WarningIcon.vue'
 
 // The mark above the preview of a file that not everybody has signed: it stands
-// where the person reads.
+// where the person reads. `inside`: the file is a container, marked for what it
+// holds.
+defineProps<{ inside?: boolean }>()
 const { t } = useI18n()
 </script>
 
@@ -13,6 +15,6 @@ const { t } = useI18n()
     data-testid="unsigned-file-strip"
   >
     <WarningIcon class="mt-0.5" />
-    <span class="min-w-0">{{ t('unsignedFiles.strip') }}</span>
+    <span class="min-w-0">{{ inside ? t('unsignedFiles.stripInside') : t('unsignedFiles.strip') }}</span>
   </div>
 </template>

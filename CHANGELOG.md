@@ -24,6 +24,10 @@ signs such a container, the person who started it and each invited signer alike,
 to say they understand that their signature covers them too. The document's trail says who confirmed. The trail's Latvian
 heading is now "Darbību audits".
 
+The same is said and asked of a signed container put beside other files, when a file inside it was not signed by
+everybody: "It holds an unsigned file". Files gathered here that nobody has signed yet are not marked, whenever they are
+added. A confirmation is taken back when the file is taken out of the draft.
+
 Needs the platform's services of the same release, so update the services before this application. With older services
 nothing is marked and nothing is asked.
 

@@ -14,7 +14,7 @@ import ConfirmUnsignedFiles from '@/components/ConfirmUnsignedFiles.vue'
 import UnsignedFileStrip from '@/components/UnsignedFileStrip.vue'
 import UnsignedFileTag from '@/components/UnsignedFileTag.vue'
 import WarningIcon from '@/components/WarningIcon.vue'
-import { markedNames, shownName } from '@/lib/unsigned-files'
+import { markedNames, namesMarkedInside, partMarked, shownName } from '@/lib/unsigned-files'
 import { useFileConfirmationsStore } from '@/stores/fileConfirmations'
 import type { ChainRow } from '@/stores/dashboard'
 import { useDocumentsStore, type ValidationAnswer, type InnerFile, type DocumentMeta } from '@/stores/documents'
@@ -328,6 +328,7 @@ const visibleFiles = computed(() => {
 
 // The files not every signature of the container covers.
 const markedFiles = computed(() => markedNames(innerFiles.value))
+const markedInside = computed(() => namesMarkedInside(innerFiles.value))
 const activeMarked = computed(() => markedFiles.value.includes(activeInner.value))
 function fileSize(f: InnerFile): string {
   const n = f.size ?? 0
@@ -375,10 +376,12 @@ const trail = computed<TrailEvent[]>(() => {
       .sort((a, b) => (a.signedAt ?? '').localeCompare(b.signedAt ?? ''))
     for (const s of signedSlots) {
       // What the signer confirmed stands before their signature.
-      if (s.confirmedFiles?.length) {
+      const { own, inside } = partMarked(s.confirmedFiles ?? [], markedInside.value)
+      for (const [words, names] of [['confirmedFiles', own], ['confirmedInside', inside]] as const) {
+        if (!names.length) continue
         events.push({
-          key: 'confirmed:' + s.id,
-          title: t('trail.confirmedFiles', { name: slotName(s), files: s.confirmedFiles.map(shownName).join(', ') }),
+          key: `${words}:${s.id}`,
+          title: t(`trail.${words}`, { name: slotName(s), files: names.map(shownName).join(', ') }),
           sub: formatDate(s.signedAt),
           tone: 'green',
         })
@@ -800,6 +803,7 @@ function goToDashboard() {
         :validation="validation"
         :document-name="title"
         :not-signed-by-all="markedFiles"
+        :marked-inside="markedInside"
         @back="showReport = false"
       />
     </div>
@@ -897,7 +901,7 @@ function goToDashboard() {
                 </div>
               </div>
               <template v-else-if="isContainer && activeInner">
-                <UnsignedFileStrip v-if="activeMarked" class="mt-3" />
+                <UnsignedFileStrip v-if="activeMarked" :inside="markedInside.includes(activeInner)" class="mt-3" />
                 <DocumentPreview
                   :key="activeInner"
                   class="mt-3"
@@ -963,6 +967,7 @@ function goToDashboard() {
                     <ConfirmUnsignedFiles
                       v-if="asking === 'slot'"
                       :files="markedFiles"
+                      :inside="markedInside"
                       :label="t('envelopes.actions.sign')"
                       @confirm="confirmFiles"
                       @cancel="cancelFiles"
@@ -998,6 +1003,7 @@ function goToDashboard() {
                   <ConfirmUnsignedFiles
                     v-if="asking === 'start' || asking === 'add'"
                     :files="markedFiles"
+                    :inside="markedInside"
                     :label="t('hub.act.sign')"
                     @confirm="confirmFiles"
                     @cancel="cancelFiles"
@@ -1253,7 +1259,7 @@ function goToDashboard() {
                   >
                     <span class="min-w-0 flex-1">
                       <span class="block truncate text-[13.5px] font-medium text-ink">{{ shownName(f.name) }}</span>
-                      <UnsignedFileTag v-if="f.notSignedByAll" class="mt-1" />
+                      <UnsignedFileTag v-if="f.notSignedByAll" :inside="f.holdsUnsignedFile" class="mt-1" />
                     </span>
                     <span
                       class="max-w-[45%] shrink-0 truncate font-mono text-[11px] text-muted md:max-w-none"

@@ -566,11 +566,15 @@
     "band": "The container holds an unsigned file. | The container holds unsigned files.",
     "how": "Compared with the files the signatures name. Whether the signatures are valid, the validation says.",
     "row": "Not signed by everybody",
+    "rowInside": "It holds an unsigned file",
     "strip": "Not everybody who signed the container has signed this file.",
+    "stripInside": "This is a signed container, and it holds a file that not everybody has signed.",
     "ask": "Not everybody has signed {files}. Your signature will cover it too. | Not everybody has signed {files}. Your signature will cover them too.",
+    "askInside": "The container {files} holds a file that not everybody has signed. Your signature will cover it too. | The containers {files} hold files that not everybody has signed. Your signature will cover them too.",
     "yes": "I understand, sign all files",
     "no": "Cancel",
-    "report": "Not everybody has signed {files}. | Not everybody has signed {files}."
+    "report": "Not everybody has signed {files}. | Not everybody has signed {files}.",
+    "reportInside": "The container {files} holds a file that not everybody has signed. | The containers {files} hold files that not everybody has signed."
   },
   "hub": {
     "eyebrow": "Document",
@@ -685,7 +689,8 @@
     "cancelled": "Envelope cancelled",
     "validated": "Signatures validated",
     "archived": "Qualified archive timestamp applied",
-    "confirmedFiles": "{name} confirmed signing {files} too, which not everybody had signed"
+    "confirmedFiles": "{name} confirmed signing {files} too, which not everybody had signed",
+    "confirmedInside": "{name} confirmed signing {files} too, with a file inside that not everybody had signed"
   },
   "level": {
     "QESIG": "Qualified signature",

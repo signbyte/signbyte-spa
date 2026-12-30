@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import type { Validation, SignatureInfo } from '@/stores/signing'
 import SignatureCard from '@/components/SignatureCard.vue'
 import WarningIcon from '@/components/WarningIcon.vue'
-import { shownName } from '@/lib/unsigned-files'
+import { partMarked, shownName } from '@/lib/unsigned-files'
 
 // The full-page validation result. It is its own screen (not a modal): the signing
 // flow lands here on completion, and the verify flow will reuse it. Presentation
@@ -14,13 +14,15 @@ import { shownName } from '@/lib/unsigned-files'
 // `backLabel` lets the host name the back action for its own flow (the public
 // verify screen reads "Validate next" — going back there means checking another
 // document, not leaving).
-// `notSignedByAll` names the files of the container that not every signature covers.
-// The validator's answer does not say it; the host knows.
+// `notSignedByAll` names the files of the container that not every signature covers,
+// `markedInside` those of them that are containers, marked for what they hold. The
+// validator's answer does not say it; the host knows.
 const props = defineProps<{
   validation: Validation
   documentName?: string
   backLabel?: string
   notSignedByAll?: string[]
+  markedInside?: string[]
 }>()
 defineEmits<{ back: [] }>()
 const { t, locale } = useI18n()
@@ -56,11 +58,17 @@ const includedFiles = computed(() => {
 
   return [...signed, ...marked.value.filter((name) => !signed.includes(name))]
 })
-const markedLine = computed(() =>
-  marked.value.length
-    ? t('unsignedFiles.report', { files: marked.value.map(shownName).join(', ') }, marked.value.length)
-    : '',
-)
+const markedLine = computed(() => {
+  const { own, inside } = partMarked(marked.value, props.markedInside)
+  const listed = (names: string[]) => names.map(shownName).join(', ')
+
+  return [
+    own.length ? t('unsignedFiles.report', { files: listed(own) }, own.length) : '',
+    inside.length ? t('unsignedFiles.reportInside', { files: listed(inside) }, inside.length) : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+})
 
 // Render one card per signature. Older answers carry a single signer at the top level
 // only; fall back to a synthetic single-signature list so they still render.
@@ -211,7 +219,7 @@ const signatures = computed<SignatureInfo[]>(() => {
             </svg>
             <span class="min-w-0 wrap-anywhere">{{ shownName(f) }}</span>
             <span v-if="marked.includes(f)" class="font-sans font-semibold text-indeterminate">
-              {{ t('unsignedFiles.row') }}
+              {{ markedInside?.includes(f) ? t('unsignedFiles.rowInside') : t('unsignedFiles.row') }}
             </span>
           </span>
         </div>
