@@ -3,6 +3,8 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Validation, SignatureInfo } from '@/stores/signing'
 import SignatureCard from '@/components/SignatureCard.vue'
+import WarningIcon from '@/components/WarningIcon.vue'
+import { shownName } from '@/lib/unsigned-files'
 
 // The full-page validation result. It is its own screen (not a modal): the signing
 // flow lands here on completion, and the verify flow will reuse it. Presentation
@@ -12,7 +14,14 @@ import SignatureCard from '@/components/SignatureCard.vue'
 // `backLabel` lets the host name the back action for its own flow (the public
 // verify screen reads "Validate next" — going back there means checking another
 // document, not leaving).
-const props = defineProps<{ validation: Validation; documentName?: string; backLabel?: string }>()
+// `notSignedByAll` names the files of the container that not every signature covers.
+// The validator's answer does not say it; the host knows.
+const props = defineProps<{
+  validation: Validation
+  documentName?: string
+  backLabel?: string
+  notSignedByAll?: string[]
+}>()
 defineEmits<{ back: [] }>()
 const { t, locale } = useI18n()
 
@@ -39,6 +48,19 @@ const verdictTone = computed<'passed' | 'failed' | 'indeterminate'>(() => {
 // Signed-file names are meaningful only for a multi-file container; a single PDF
 // reports a placeholder upstream, which the answer already drops.
 const isContainer = computed(() => props.validation.containerForm === 'ASiC-E')
+
+const marked = computed(() => props.notSignedByAll ?? [])
+// A file nobody signed is in the container too, whether the validator lists it or not.
+const includedFiles = computed(() => {
+  const signed = props.validation.signedFiles ?? []
+
+  return [...signed, ...marked.value.filter((name) => !signed.includes(name))]
+})
+const markedLine = computed(() =>
+  marked.value.length
+    ? t('unsignedFiles.report', { files: marked.value.map(shownName).join(', ') }, marked.value.length)
+    : '',
+)
 
 // Render one card per signature. Older answers carry a single signer at the top level
 // only; fall back to a synthetic single-signature list so they still render.
@@ -150,6 +172,15 @@ const signatures = computed<SignatureInfo[]>(() => {
         </div>
       </div>
 
+      <div
+        v-if="markedLine"
+        class="mt-4 flex items-start gap-2.5 rounded-btn border border-indeterminate/50 bg-indeterminate/10 px-3 py-2.5 text-[13.5px] text-indeterminate"
+        data-testid="unsigned-files-line"
+      >
+        <WarningIcon class="mt-0.5" />
+        <span class="min-w-0 wrap-anywhere">{{ markedLine }}</span>
+      </div>
+
       <div class="mt-5 grid grid-cols-2 gap-5 border-t border-console-line pt-4 font-mono sm:grid-cols-3">
         <div>
           <p class="text-[10px] uppercase tracking-[0.08em] text-console-muted">{{ t('signing.field.containerForm') }}</p>
@@ -167,16 +198,21 @@ const signatures = computed<SignatureInfo[]>(() => {
 
       <div v-if="isContainer" class="mt-4">
         <p class="font-mono text-[10px] uppercase tracking-[0.08em] text-console-muted">{{ t('signing.result.includedFiles') }}</p>
-        <div v-if="(validation.signedFiles?.length ?? 0) > 0" class="mt-2 flex flex-wrap gap-2">
+        <div v-if="includedFiles.length > 0" class="mt-2 flex flex-wrap gap-2">
           <span
-            v-for="(f, i) in validation.signedFiles"
+            v-for="(f, i) in includedFiles"
             :key="i"
-            class="inline-flex min-w-0 max-w-full items-center gap-2 rounded-chip border border-console-line bg-console-raised px-3 py-1.5 font-mono text-[12px] text-console-text"
+            class="inline-flex min-w-0 max-w-full flex-wrap items-center gap-2 rounded-chip border bg-console-raised px-3 py-1.5 font-mono text-[12px] text-console-text"
+            :class="marked.includes(f) ? 'border-indeterminate/50' : 'border-console-line'"
+            data-testid="included-file"
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" class="shrink-0" aria-hidden="true">
               <path d="M6 2h8l4 4v16H6V2z" stroke-linejoin="round" />
             </svg>
-            <span class="min-w-0 wrap-anywhere">{{ f }}</span>
+            <span class="min-w-0 wrap-anywhere">{{ shownName(f) }}</span>
+            <span v-if="marked.includes(f)" class="font-sans font-semibold text-indeterminate">
+              {{ t('unsignedFiles.row') }}
+            </span>
           </span>
         </div>
         <p v-else class="mt-1 text-[13px] text-console-muted">{{ t('signing.field.none') }}</p>
@@ -220,6 +256,7 @@ const signatures = computed<SignatureInfo[]>(() => {
         }"
       >
         {{ t(`signing.result.means.${verdictTone}`) }}
+        <strong v-if="markedLine && verdictTone === 'passed'" class="wrap-anywhere">{{ markedLine }}</strong>
       </p>
     </div>
 

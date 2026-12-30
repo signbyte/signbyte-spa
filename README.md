@@ -4,6 +4,8 @@ The product web interface for the qualified electronic signing portal. A user si
 in with their national electronic identity, uploads documents, builds a signing
 envelope, signs through the proven signing chain, follows status, reads the
 validation verdict, and downloads the signed container.
+A file of a signed container that not every signature covers is marked, and whoever
+signs it is asked to say so first.
 
 Two screens are public (no session): the **marketing landing** at `/welcome` — a
 signed-out visitor at the root is sent there, and "Back to site" links return there —

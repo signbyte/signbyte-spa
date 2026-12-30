@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppShell from '@/components/AppShell.vue'
@@ -7,7 +7,12 @@ import { Button } from '@/components/ui/button'
 import SigningStepper from '@/components/SigningStepper.vue'
 import DocumentPreview from '@/components/DocumentPreview.vue'
 import OrderableList from '@/components/OrderableList.vue'
-import { useDocumentsStore } from '@/stores/documents'
+import ConfirmUnsignedFiles from '@/components/ConfirmUnsignedFiles.vue'
+import UnsignedFileStrip from '@/components/UnsignedFileStrip.vue'
+import UnsignedFileTag from '@/components/UnsignedFileTag.vue'
+import { markedNames, shownName } from '@/lib/unsigned-files'
+import { useFileConfirmationsStore } from '@/stores/fileConfirmations'
+import { useDocumentsStore, type InnerFile } from '@/stores/documents'
 import { ApiError } from '@/lib/api'
 import { useEnvelopesStore, type SlotDraft } from '@/stores/envelopes'
 import { useSessionStore } from '@/stores/session'
@@ -30,6 +35,7 @@ const { t, locale } = useI18n()
 const docs = useDocumentsStore()
 const envelopes = useEnvelopesStore()
 const session = useSessionStore()
+const confirmations = useFileConfirmationsStore()
 
 type Step = 'document' | 'review' | 'recipients' | 'send'
 const steps: Step[] = ['document', 'review', 'recipients', 'send']
@@ -49,6 +55,7 @@ interface Staged {
   size: number
   sourceId?: string
   innerName?: string
+  notSignedByAll?: boolean
 }
 const staged = ref<Staged[]>([])
 const selectedDocs = computed(() => staged.value) // the ordered staged list the UI renders
@@ -74,8 +81,26 @@ const lonePdf = computed(
   () => staged.value.length === 1 && !containerId.value && isPdf(staged.value[0].mime),
 )
 
-function innerToStaged(f: { name: string; mediaType?: string; size?: number }): Staged {
-  return { key: f.name, name: f.name, mime: f.mediaType ?? '', size: f.size ?? 0, innerName: f.name }
+function innerToStaged(f: InnerFile): Staged {
+  return {
+    key: f.name,
+    name: f.name,
+    mime: f.mediaType ?? '',
+    size: f.size ?? 0,
+    innerName: f.name,
+    notSignedByAll: f.notSignedByAll,
+  }
+}
+
+// A container's status `signed` says only that it is not to be changed: an uploaded
+// one has it with or without a signature. Whether it holds one, its chain says;
+// unreadable, nothing is claimed.
+async function carriesSignatures(documentId: string): Promise<boolean> {
+  try {
+    return Boolean((await docs.chain(documentId)).hasSignatures)
+  } catch {
+    return false
+  }
 }
 
 // Arriving with ?doc= stages an EXISTING draft and enters at Review, without
@@ -97,7 +122,7 @@ onMounted(async () => {
       // container carrying it as an annex.
       if (meta.status === 'signed') {
         containerLocked.value = true
-        hadSignedUpload.value = true
+        hadSignedUpload.value = await carriesSignatures(meta.id)
         adoptedMeta.value = { key: meta.id, name: meta.filename, mime: meta.mime, size: meta.size ?? 0 }
       }
     } else {
@@ -325,7 +350,7 @@ async function uploadFiles(files: FileList | null) {
       if (meta.innerFiles && meta.innerFiles.length > 0) {
         containerId.value = meta.id
         containerName.value = meta.filename
-        containerLocked.value = freshSigned.has(meta.id)
+        containerLocked.value = meta.status === 'signed' || freshSigned.has(meta.id)
         adoptedMeta.value = { key: meta.id, name: meta.filename, mime: meta.mime, size: meta.size ?? 0 }
         staged.value = meta.innerFiles.map(innerToStaged)
         activeKey.value = staged.value[0]?.key ?? ''
@@ -613,6 +638,32 @@ function toRecipients() {
   step.value = 'recipients'
 }
 
+// Leaving the review of a container with files not everybody has signed asks first.
+const markedFiles = computed(() => markedNames(staged.value))
+const asking = ref(false)
+const continueButton = ref<{ $el: HTMLElement } | null>(null)
+
+function continueReview() {
+  if (markedFiles.value.length && !confirmations.isConfirmed([containerId.value], markedFiles.value)) {
+    asking.value = true
+
+    return
+  }
+  toRecipients()
+}
+
+function confirmFiles() {
+  confirmations.confirm([containerId.value], markedFiles.value)
+  asking.value = false
+  toRecipients()
+}
+
+async function cancelFiles() {
+  asking.value = false
+  await nextTick()
+  continueButton.value?.$el.focus()
+}
+
 // The commit spinner + failure state, shared by both commit points (the self-sign
 // commit on the recipients step and the co-sign Send step).
 const sending = ref(false)
@@ -812,7 +863,7 @@ async function onDownload() {
             class="mt-5"
             :items="listedDocs"
             :item-key="(d) => d.key"
-            :label="(d) => d.name"
+            :label="(d) => shownName(d.name)"
             :orderable="multiDoc && !busy && !containerLocked"
             @move="moveStaged"
           >
@@ -824,7 +875,7 @@ async function onDownload() {
                 </svg>
               </span>
               <span class="min-w-0 flex-1">
-                <span class="block truncate font-semibold text-ink">{{ item.name }}</span>
+                <span class="block truncate font-semibold text-ink">{{ shownName(item.name) }}</span>
                 <span class="block truncate font-mono text-[11.5px] text-faint">
                   {{ typeLabel(item) }} · {{ formatSize(item.size) }}
                 </span>
@@ -921,17 +972,28 @@ async function onDownload() {
             type="button"
             role="tab"
             :aria-selected="activeKey === d.key"
-            class="max-w-[220px] truncate rounded-pill border px-3 py-1.5 font-mono text-[12px] transition-colors"
-            :class="activeKey === d.key ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-muted hover:bg-band'"
+            class="max-w-[220px] border px-3 py-1.5 text-left font-mono text-[12px] transition-colors"
+            :class="[
+              d.notSignedByAll ? 'rounded-btn' : 'rounded-pill',
+              activeKey === d.key
+                ? 'border-ink bg-ink text-white'
+                : d.notSignedByAll
+                  ? 'border-amber-line bg-amber-bg text-muted'
+                  : 'border-line bg-surface text-muted hover:bg-band',
+            ]"
             @click="activeKey = d.key"
           >
-            {{ i + 1 }} · {{ d.name }}
+            <span class="block truncate">{{ i + 1 }} · {{ shownName(d.name) }}</span>
+            <!-- Its own light ground: the mark stays readable on the selected, dark pill. -->
+            <UnsignedFileTag v-if="d.notSignedByAll" class="mt-1 rounded-chip bg-amber-bg px-1.5 py-0.5 font-sans" />
           </button>
         </div>
 
         <!-- Review-only preview: the inert page images the user reads before signing,
              rendered on their behalf by the sandboxed preview service. Falls back to
              download-to-review for a type that cannot be rendered. -->
+        <UnsignedFileStrip v-if="activeStaged?.notSignedByAll" class="mt-4" />
+
         <DocumentPreview
           :key="activeKey"
           :document-id="previewDocId"
@@ -941,9 +1003,17 @@ async function onDownload() {
           @download="onDownload"
         />
 
-        <div class="mt-6 flex justify-between">
+        <ConfirmUnsignedFiles
+          v-if="asking"
+          class="mt-6"
+          :files="markedFiles"
+          :label="t('newSigning.review.continue')"
+          @confirm="confirmFiles"
+          @cancel="cancelFiles"
+        />
+        <div v-else class="mt-6 flex justify-between">
           <Button variant="outline" @click="step = 'document'">{{ t('common.back') }}</Button>
-          <Button @click="toRecipients">{{ t('newSigning.review.continue') }}</Button>
+          <Button ref="continueButton" @click="continueReview">{{ t('newSigning.review.continue') }}</Button>
         </div>
       </section>
 
@@ -1113,11 +1183,11 @@ async function onDownload() {
             <dd class="min-w-0 text-right text-sm text-ink">
               <template v-if="multiDoc">
                 <span v-for="(d, i) in selectedDocs" :key="d.key" class="block truncate">
-                  {{ i + 1 }}. {{ d.name }}
+                  {{ i + 1 }}. {{ shownName(d.name) }}
                 </span>
                 <span class="block text-[12px] text-muted">{{ t('newSigning.send.bundleNote', { n: selectedDocs.length }) }}</span>
               </template>
-              <span v-else class="block truncate">{{ selectedDoc?.name }}</span>
+              <span v-else class="block truncate">{{ shownName(selectedDoc?.name ?? '') }}</span>
             </dd>
           </div>
           <div class="flex justify-between gap-4 py-3">

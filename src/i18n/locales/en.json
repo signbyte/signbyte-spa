@@ -326,6 +326,7 @@
       "returnTo": "Return to {name}"
     },
     "error": {
+      "cannotSignHere": "This document can no longer be signed here. Upload it again.",
       "binding": "This method does not match how you signed in. Sign in again with the matching method to use it.",
       "notEligible": "It is not your turn to sign yet. An earlier signer needs to sign first — you can sign once it is your turn.",
       "chainAdvanced": "Another signer signed this document while you were signing. Review the updated document and sign again.",
@@ -561,6 +562,16 @@
       "reference": "Reference: {id}"
     }
   },
+  "unsignedFiles": {
+    "band": "The container holds an unsigned file. | The container holds unsigned files.",
+    "how": "Compared with the files the signatures name. Whether the signatures are valid, the validation says.",
+    "row": "Not signed by everybody",
+    "strip": "Not everybody who signed the container has signed this file.",
+    "ask": "Not everybody has signed {files}. Your signature will cover it too. | Not everybody has signed {files}. Your signature will cover them too.",
+    "yes": "I understand, sign all files",
+    "no": "Cancel",
+    "report": "Not everybody has signed {files}. | Not everybody has signed {files}."
+  },
   "hub": {
     "eyebrow": "Document",
     "loading": "Loading document…",
@@ -673,7 +684,8 @@
     "completed": "Envelope completed — all signatures applied",
     "cancelled": "Envelope cancelled",
     "validated": "Signatures validated",
-    "archived": "Qualified archive timestamp applied"
+    "archived": "Qualified archive timestamp applied",
+    "confirmedFiles": "{name} confirmed signing {files} too, which not everybody had signed"
   },
   "level": {
     "QESIG": "Qualified signature",

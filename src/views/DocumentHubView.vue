@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppShell from '@/components/AppShell.vue'
@@ -10,6 +10,12 @@ import DocumentPreview from '@/components/DocumentPreview.vue'
 import ValidatingCard from '@/components/ValidatingCard.vue'
 import AuditTrail, { type TrailEvent } from '@/components/AuditTrail.vue'
 import ValidationReport from '@/components/ValidationReport.vue'
+import ConfirmUnsignedFiles from '@/components/ConfirmUnsignedFiles.vue'
+import UnsignedFileStrip from '@/components/UnsignedFileStrip.vue'
+import UnsignedFileTag from '@/components/UnsignedFileTag.vue'
+import WarningIcon from '@/components/WarningIcon.vue'
+import { markedNames, shownName } from '@/lib/unsigned-files'
+import { useFileConfirmationsStore } from '@/stores/fileConfirmations'
 import type { ChainRow } from '@/stores/dashboard'
 import { useDocumentsStore, type ValidationAnswer, type InnerFile, type DocumentMeta } from '@/stores/documents'
 import { useLevelText } from '@/lib/level'
@@ -47,6 +53,7 @@ const { t, locale } = useI18n()
 const docs = useDocumentsStore()
 const envelopes = useEnvelopesStore()
 const session = useSessionStore()
+const confirmations = useFileConfirmationsStore()
 const levelText = useLevelText()
 
 const id = computed(() => String(route.params.id ?? ''))
@@ -315,8 +322,13 @@ const visibleFiles = computed(() => {
   const window = innerFiles.value.slice(0, FILES_VISIBLE)
   const active = innerFiles.value.find((f) => f.name === activeInner.value)
   if (active && !window.includes(active)) window[FILES_VISIBLE - 1] = active
-  return window
+  // A marked file never hides behind the fold.
+  return [...window, ...innerFiles.value.filter((f) => f.notSignedByAll && !window.includes(f))]
 })
+
+// The files not every signature of the container covers.
+const markedFiles = computed(() => markedNames(innerFiles.value))
+const activeMarked = computed(() => markedFiles.value.includes(activeInner.value))
 function fileSize(f: InnerFile): string {
   const n = f.size ?? 0
   if (n <= 0) return ''
@@ -362,6 +374,15 @@ const trail = computed<TrailEvent[]>(() => {
       .filter((s) => s.status === 'signed' || /signed|completed/i.test(s.state ?? ''))
       .sort((a, b) => (a.signedAt ?? '').localeCompare(b.signedAt ?? ''))
     for (const s of signedSlots) {
+      // What the signer confirmed stands before their signature.
+      if (s.confirmedFiles?.length) {
+        events.push({
+          key: 'confirmed:' + s.id,
+          title: t('trail.confirmedFiles', { name: slotName(s), files: s.confirmedFiles.map(shownName).join(', ') }),
+          sub: formatDate(s.signedAt),
+          tone: 'green',
+        })
+      }
       events.push({
         key: 'signed:' + s.id,
         title: t('trail.signedBy', { name: slotName(s) }),
@@ -629,6 +650,45 @@ function startSigning() {
   router.push({ name: 'sign-new', query: { doc: id.value } })
 }
 
+// Before either verb, the question about files not everybody has signed: it takes
+// the place of the button pressed, which gets the focus back on cancel.
+type SigningVerb = 'start' | 'add' | 'slot'
+const asking = ref<SigningVerb | null>(null)
+const startButton = ref<{ $el: HTMLElement } | null>(null)
+const addButton = ref<{ $el: HTMLElement } | null>(null)
+const slotButton = ref<{ $el: HTMLElement } | null>(null)
+const documentIds = computed(() =>
+  [headId.value, id.value, chain.value?.chainRootId, detail.value?.documents[0]?.documentId].filter(
+    (x): x is string => Boolean(x),
+  ),
+)
+
+function signingVerb(verb: SigningVerb) {
+  if (markedFiles.value.length && !confirmations.isConfirmed(documentIds.value, markedFiles.value)) {
+    asking.value = verb
+
+    return
+  }
+  if (verb === 'slot') reviewAndSign()
+  else startSigning()
+}
+
+function confirmFiles() {
+  const verb = asking.value
+  if (!verb) return
+  confirmations.confirm(documentIds.value, markedFiles.value)
+  asking.value = null
+  signingVerb(verb)
+}
+
+async function cancelFiles() {
+  const verb = asking.value
+  asking.value = null
+  await nextTick()
+  const button = verb === 'slot' ? slotButton : verb === 'add' ? addButton : startButton
+  button.value?.$el.focus()
+}
+
 // The live workflow's own signing action: sign your slot (the ordering gate is
 // enforced server-side; the button reflects it).
 function reviewAndSign() {
@@ -736,7 +796,12 @@ function goToDashboard() {
     <!-- The full validation report (from the approved hub design): opened from
          the validate answer, back returns to the hub. -->
     <div v-if="showReport && validation" class="mx-auto max-w-4xl">
-      <ValidationReport :validation="validation" :document-name="title" @back="showReport = false" />
+      <ValidationReport
+        :validation="validation"
+        :document-name="title"
+        :not-signed-by-all="markedFiles"
+        @back="showReport = false"
+      />
     </div>
 
     <div v-else class="mx-auto max-w-4xl">
@@ -784,9 +849,20 @@ function goToDashboard() {
           <DocumentStatusPill :tone="pillTone" :label="pillLabel" />
         </div>
 
+        <!-- A file not everybody has signed: said first, to whoever opens the document. -->
+        <div
+          v-if="markedFiles.length"
+          class="mt-5 flex items-start gap-3 rounded-card border border-amber-line bg-amber-bg p-3.5 text-amber-fg"
+          role="status"
+          data-testid="unsigned-files-note"
+        >
+          <WarningIcon class="mt-0.5" />
+          <span class="min-w-0 text-[13.5px]">{{ t('unsignedFiles.band', markedFiles.length) }}</span>
+        </div>
+
         <!-- Pre-signed upload note: the file already carries signatures -->
         <div
-          v-if="preSigned && !envActive"
+          v-else-if="preSigned && !envActive"
           class="mt-5 flex items-center gap-3 rounded-card border border-green-soft-line bg-green-soft p-3.5"
           role="status"
         >
@@ -804,7 +880,7 @@ function goToDashboard() {
           <div class="flex min-w-0 flex-col gap-4">
             <div class="relative rounded-card border border-line bg-surface p-5">
               <p class="truncate font-mono text-[10.5px] uppercase tracking-[0.1em] text-faint">
-                {{ t('hub.preview') }} · {{ isContainer && activeInner ? activeInner : title }}
+                {{ t('hub.preview') }} · {{ isContainer && activeInner ? shownName(activeInner) : title }}
               </p>
 
               <!-- Storage destroyed: the honest state instead of a preview that can
@@ -820,16 +896,18 @@ function goToDashboard() {
                   </Button>
                 </div>
               </div>
-              <DocumentPreview
-                v-else-if="isContainer && activeInner"
-                :key="activeInner"
-                class="mt-3"
-                :document-id="headId"
-                :inner-name="activeInner"
-                :filename="activeInner"
-                :unsigned-original="innerOriginalUnsigned"
-                @download="downloadInnerFile(activeInner)"
-              />
+              <template v-else-if="isContainer && activeInner">
+                <UnsignedFileStrip v-if="activeMarked" class="mt-3" />
+                <DocumentPreview
+                  :key="activeInner"
+                  class="mt-3"
+                  :document-id="headId"
+                  :inner-name="activeInner"
+                  :filename="activeInner"
+                  :unsigned-original="innerOriginalUnsigned"
+                  @download="downloadInnerFile(activeInner)"
+                />
+              </template>
               <DocumentPreview
                 v-else
                 class="mt-3"
@@ -882,7 +960,19 @@ function goToDashboard() {
                     {{ t('envelopes.concurrent.inProgress') }}
                   </p>
                   <template v-if="!declineConfirm">
-                    <Button :disabled="!mineIsTurn || concurrentSigning" @click="reviewAndSign">
+                    <ConfirmUnsignedFiles
+                      v-if="asking === 'slot'"
+                      :files="markedFiles"
+                      :label="t('envelopes.actions.sign')"
+                      @confirm="confirmFiles"
+                      @cancel="cancelFiles"
+                    />
+                    <Button
+                      v-else
+                      ref="slotButton"
+                      :disabled="!mineIsTurn || concurrentSigning"
+                      @click="signingVerb('slot')"
+                    >
                       {{ t('envelopes.actions.sign') }}
                     </Button>
                     <Button variant="outline" @click="declineConfirm = true">{{ t('envelopes.actions.decline') }}</Button>
@@ -904,10 +994,21 @@ function goToDashboard() {
                 </template>
 
                 <!-- Starting a signing only applies to a chain with no live workflow. -->
-                <Button v-if="!signedHere && !expired && !envActive" @click="startSigning">{{ t('hub.act.sign') }}</Button>
-                <Button v-if="!signedHere && !expired && !envActive" variant="outline" @click="startSigning">
-                  {{ t('hub.act.addCoSigners') }}
-                </Button>
+                <template v-if="!signedHere && !expired && !envActive">
+                  <ConfirmUnsignedFiles
+                    v-if="asking === 'start' || asking === 'add'"
+                    :files="markedFiles"
+                    :label="t('hub.act.sign')"
+                    @confirm="confirmFiles"
+                    @cancel="cancelFiles"
+                  />
+                  <template v-else>
+                    <Button ref="startButton" @click="signingVerb('start')">{{ t('hub.act.sign') }}</Button>
+                    <Button ref="addButton" variant="outline" @click="signingVerb('add')">
+                      {{ t('hub.act.addCoSigners') }}
+                    </Button>
+                  </template>
+                </template>
                 <!-- Byte-touching actions need the bytes: none are offered once
                      retention has destroyed the storage (every one would 410). -->
                 <Button
@@ -1143,14 +1244,17 @@ function goToDashboard() {
                 <li v-for="f in visibleFiles" :key="f.name">
                   <div
                     class="flex cursor-pointer items-center gap-2.5 rounded-btn px-2 py-2 hover:bg-band"
-                    :class="activeInner === f.name ? 'bg-green-soft' : ''"
+                    :class="activeInner === f.name ? (f.notSignedByAll ? 'bg-amber-bg' : 'bg-green-soft') : ''"
                     role="button"
                     tabindex="0"
                     :aria-current="activeInner === f.name"
                     @click="activeInner = f.name"
                     @keydown.enter="activeInner = f.name"
                   >
-                    <span class="min-w-0 flex-1 truncate text-[13.5px] font-medium text-ink">{{ f.name }}</span>
+                    <span class="min-w-0 flex-1">
+                      <span class="block truncate text-[13.5px] font-medium text-ink">{{ shownName(f.name) }}</span>
+                      <UnsignedFileTag v-if="f.notSignedByAll" class="mt-1" />
+                    </span>
                     <span
                       class="max-w-[45%] shrink-0 truncate font-mono text-[11px] text-muted md:max-w-none"
                       :title="[fileType(f), fileSize(f)].filter(Boolean).join(' · ')"
@@ -1161,8 +1265,8 @@ function goToDashboard() {
                       v-if="!expired"
                       type="button"
                       class="grid h-7 w-7 shrink-0 place-items-center rounded-btn border border-line bg-surface text-ink hover:bg-band"
-                      :title="t('hub.downloadFile', { name: f.name })"
-                      :aria-label="t('hub.downloadFile', { name: f.name })"
+                      :title="t('hub.downloadFile', { name: shownName(f.name) })"
+                      :aria-label="t('hub.downloadFile', { name: shownName(f.name) })"
                       @click.stop="downloadInnerFile(f.name)"
                     >
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -1181,6 +1285,9 @@ function goToDashboard() {
               >
                 {{ filesExpanded ? t('hub.showFewer') : t('hub.showAllFiles', { n: innerFiles.length }) }}
               </Button>
+              <p v-if="markedFiles.length" class="mt-2.5 border-t border-line-2 pt-2.5 text-[12px] text-muted">
+                {{ t('unsignedFiles.how') }}
+              </p>
             </div>
           </div>
         </div>

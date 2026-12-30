@@ -50,7 +50,7 @@ describe('NewSigningView — the original of an opened draft', () => {
     ['a PDF, which may carry signatures', { filename: 'a.pdf', mime: 'application/pdf' }, 'Download the original'],
     [
       'a file of a signed container',
-      { filename: 'a.asice', mime: 'application/vnd.etsi.asic-e+zip', status: 'signed', innerFiles: inner },
+      { filename: 'a.asice', mime: 'application/vnd.etsi.asic-e+zip', status: 'signed', hasSignatures: true, innerFiles: inner },
       'Download the original',
     ],
   ])('%s', async (_, meta, label) => {

@@ -326,6 +326,7 @@
       "returnTo": "Atpakaļ uz {name}"
     },
     "error": {
+      "cannotSignHere": "Šo dokumentu te vairs nevar parakstīt. Augšupielādējiet to vēlreiz.",
       "binding": "Šī metode neatbilst tam, kā pieslēdzāties. Pieslēdzieties vēlreiz ar atbilstošo metodi, lai to izmantotu.",
       "notEligible": "Vēl nav jūsu kārta parakstīt. Vispirms jāparaksta iepriekšējam parakstītājam - varēsiet parakstīt, kad pienāks jūsu kārta.",
       "chainAdvanced": "Cits parakstītājs parakstīja šo dokumentu, kamēr jūs parakstījāt. Pārskatiet atjaunoto dokumentu un parakstiet vēlreiz.",
@@ -561,6 +562,16 @@
       "reference": "Atsauce: {id}"
     }
   },
+  "unsignedFiles": {
+    "band": "Konteiners satur neparakstītu failu. | Konteiners satur neparakstītus failus.",
+    "how": "Salīdzināts ar to, kādus failus nosauc paraksti. Vai paraksti ir derīgi, pasaka pārbaude.",
+    "row": "Nav parakstījuši visi",
+    "strip": "Šo failu nav parakstījuši visi, kas ir parakstījuši konteineru.",
+    "ask": "Failu {files} nav parakstījuši visi. Jūsu paraksts attieksies arī uz to. | Failus {files} nav parakstījuši visi. Jūsu paraksts attieksies arī uz tiem.",
+    "yes": "Saprotu, parakstu visus failus",
+    "no": "Atcelt",
+    "report": "Failu {files} nav parakstījuši visi. | Failus {files} nav parakstījuši visi."
+  },
   "hub": {
     "eyebrow": "Dokuments",
     "loading": "Ielādē dokumentu…",
@@ -661,7 +672,7 @@
     "note": "Šeit neko nevar lejupielādēt, parakstīt vai pārbaudīt — krātuve tika dzēsta, kad beidzās glabāšanas laiks. Platformas audita ieraksti ir paliekošais pierādījums; failu, kas joprojām ir pie jums, var pārbaudīt sadaļā Pārbaudīt. Ieraksti tiek automātiski noņemti pēc 90 dienām."
   },
   "trail": {
-    "label": "Audita taka",
+    "label": "Darbību audits",
     "uploaded": "Dokuments augšupielādēts",
     "existingSignature": "Augšupielādē atklāts esošs paraksts",
     "signed": "Parakstīts un apzīmogots",
@@ -673,7 +684,8 @@
     "completed": "Aploksne pabeigta — visi paraksti pievienoti",
     "cancelled": "Aploksne atcelta",
     "validated": "Paraksti pārbaudīti",
-    "archived": "Pievienots kvalificēts arhīva laika zīmogs"
+    "archived": "Pievienots kvalificēts arhīva laika zīmogs",
+    "confirmedFiles": "{name} apstiprināja, ka paraksta arī {files}, ko nav parakstījuši visi"
   },
   "level": {
     "QESIG": "Kvalificēts paraksts",

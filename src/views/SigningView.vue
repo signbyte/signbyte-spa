@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppShell from '@/components/AppShell.vue'
@@ -9,6 +9,9 @@ import SigningCompletion from '@/components/SigningCompletion.vue'
 import ExtensionMissingCard from '@/components/ExtensionMissingCard.vue'
 import ValidationReport from '@/components/ValidationReport.vue'
 import CardReadiness from '@/components/CardReadiness.vue'
+import ConfirmUnsignedFiles from '@/components/ConfirmUnsignedFiles.vue'
+import { FILES_NOT_SIGNED_BY_ALL, markedNames } from '@/lib/unsigned-files'
+import { useFileConfirmationsStore } from '@/stores/fileConfirmations'
 import { useSessionStore } from '@/stores/session'
 import { useSigningStore, retryHelps, type BeginInput, type Job, type SigningPhase } from '@/stores/signing'
 import { useDocumentsStore } from '@/stores/documents'
@@ -42,6 +45,7 @@ const session = useSessionStore()
 const signing = useSigningStore()
 const docs = useDocumentsStore()
 const envelopes = useEnvelopesStore()
+const confirmations = useFileConfirmationsStore()
 
 // This screen signs one envelope slot (/envelopes/:id/slots/:slot/sign — the
 // document to sign rides in ?doc=). Every signing is an envelope slot: a
@@ -51,6 +55,15 @@ const envelopes = useEnvelopesStore()
 const slotId = computed(() => String(route.params.slot ?? ''))
 const envelopeId = computed(() => String(route.params.id ?? ''))
 const documentId = computed(() => String(route.query.doc ?? ''))
+
+// The document this signing is for: the one in the address, or, after a return from
+// a provider (the address then carries only the job), the envelope's.
+const signedDocumentId = computed(() => {
+  if (documentId.value) return documentId.value
+  const d = envelopes.detail
+
+  return (d?.envelope.id === envelopeId.value && d.documents[0]?.documentId) || ''
+})
 
 // A wizard-originated self-sign continues the six-step wizard presentation. The
 // origin also survives a redirect-provider round trip (the provider's return URL
@@ -65,7 +78,12 @@ const fromWizard = computed(
 // container" toggle, carried here as this query flag); every other entry point
 // (an existing draft, a co-signer's slot) has no such choice to carry, so it
 // falls to the format-derive default.
-const wrapInContainer = route.query.container === '1'
+// The address of a return from a provider does not say it either, so it is noted for
+// the tab and read back there.
+const wrapKey = `wizard-container:${String(route.params.id ?? '')}`
+if (route.query.container === '1') sessionStorage.setItem(wrapKey, '1')
+const wrapInContainer =
+  route.query.container === '1' || (route.query.job != null && sessionStorage.getItem(wrapKey) === '1')
 
 // The document's mime decides PAdES vs XAdES for a PDF; every other type is
 // always XAdES. A lookup failure is not fatal — XAdES is the always-safe
@@ -73,7 +91,7 @@ const wrapInContainer = route.query.container === '1'
 // surface a clearer error if something is actually wrong with the document.
 async function resolveSigFormat(): Promise<string> {
   try {
-    const meta = await docs.get(documentId.value)
+    const meta = await docs.get(signedDocumentId.value)
 
     return deriveSigFormat(meta.mime, wrapInContainer)
   } catch {
@@ -109,8 +127,74 @@ const selectedFlow = ref('')
 // records the job on the slot.
 async function beginJob(input: BeginInput): Promise<Job> {
   await released
+  await readFiles()
+  const files = markedFiles.value
+  if (files.length && confirmations.isConfirmed([signedDocumentId.value], files)) {
+    input = { ...input, confirmedFiles: files }
+  }
 
   return signing.beginSlot(envelopeId.value, slotId.value, input)
+}
+
+// The files of the document that not everybody has signed. A signing that reaches
+// this screen past the question (a bookmark, a reload) is asked here.
+const markedFiles = ref<string[]>([])
+// False when they could not be read.
+async function readMarkedFiles(): Promise<boolean> {
+  try {
+    if (!signedDocumentId.value) await envelopes.loadDetail(envelopeId.value)
+    if (!signedDocumentId.value) return false
+    markedFiles.value = markedNames((await docs.get(signedDocumentId.value)).innerFiles)
+
+    return true
+  } catch {
+    // Unreadable: nothing is claimed here, and the service still refuses a signing
+    // of an unconfirmed file.
+    markedFiles.value = []
+
+    return false
+  }
+}
+let filesRead: Promise<void> | null = null
+// Read once for the screen; a reading that failed is tried again the next time.
+function readFiles(): Promise<void> {
+  filesRead ??= readMarkedFiles().then((read) => {
+    if (!read) filesRead = null
+  })
+
+  return filesRead
+}
+
+const asking = ref(false)
+// Set while the files are being read, so a second press starts no second signing.
+const starting = ref(false)
+const signButton = ref<{ $el: HTMLElement } | null>(null)
+
+function confirmFiles(): void {
+  confirmations.confirm([signedDocumentId.value], markedFiles.value)
+  asking.value = false
+  // Another method may have been picked meanwhile, one that still needs a choice.
+  if (!continueBlocked.value) void sign(selectedFlow.value)
+}
+
+async function cancelFiles(): Promise<void> {
+  asking.value = false
+  await nextTick()
+  signButton.value?.$el.focus()
+}
+
+// The service found a file that was not confirmed: read the document again and ask.
+async function askAfterRefusal(): Promise<void> {
+  starting.value = true
+  const read = await readMarkedFiles()
+  starting.value = false
+  if (markedFiles.value.length) asking.value = true
+  // Read, and no file is named: the platform holds nothing that could be confirmed.
+  else signing.fail(read ? 'signing.error.cannotSignHere' : 'signing.error.generic')
+}
+
+function isUnconfirmed(err: unknown): boolean {
+  return err instanceof ApiError && err.code === FILES_NOT_SIGNED_BY_ALL
 }
 
 // A card signing's job holds the document for the other signers. When the card step
@@ -127,6 +211,12 @@ function release(jobId: string): void {
 // report", shared with verify), not a modal — completion shows a confirmation that
 // opens it.
 const showReport = ref(false)
+// The report marks the files as the document's page does. After a return from a
+// provider nothing has read them yet; unread, the report simply marks nothing.
+function openReport(): void {
+  showReport.value = true
+  void readFiles()
+}
 
 // A redirect-flow return lands here with ?job=<id> (the provider substituted it
 // into the return URL the BFF supplied), and ?error=1 if the user declined or the
@@ -188,7 +278,29 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function sign(flow: string): Promise<void> {
+// Every way of signing starts here: the files are asked about before anything is
+// read from a card or sent to the service.
+async function sign(flow: string): Promise<void> {
+  if (starting.value) return
+  starting.value = true
+  await readFiles()
+  starting.value = false
+  if (pollStopped) return
+  // Without the document there is nothing to sign; a request without it is refused.
+  if (!signedDocumentId.value) {
+    signing.fail('signing.error.generic')
+
+    return
+  }
+  if (markedFiles.value.length && !confirmations.isConfirmed([signedDocumentId.value], markedFiles.value)) {
+    // The question stands on the method step.
+    if (signing.phase !== 'idle') signing.reset()
+    asking.value = true
+
+    return
+  }
+  asking.value = false
+
   return flow === 'webEid' ? signWithCard() : signWithRedirect(flow)
 }
 
@@ -211,7 +323,7 @@ async function signWithCard(): Promise<void> {
   let unsigned = ''
   try {
     const job = await beginJob({
-      documentId: documentId.value,
+      documentId: signedDocumentId.value,
       flow: 'webEid',
       sigFormat: await resolveSigFormat(),
       signingCertificate,
@@ -238,6 +350,7 @@ async function signWithCard(): Promise<void> {
     await signing.submitClientSignature(job.jobId, signatures)
     await pollToDone(job.jobId)
   } catch (err) {
+    if (isUnconfirmed(err)) return askAfterRefusal()
     if (unsigned) release(unsigned)
     // begin/submit/poll already set a safe failed state; only a card-side throw
     // (web-eid.sign) needs mapping here.
@@ -254,7 +367,7 @@ async function signWithCard(): Promise<void> {
 async function signWithRedirect(flow: string): Promise<void> {
   try {
     const input: BeginInput = {
-      documentId: documentId.value,
+      documentId: signedDocumentId.value,
       flow,
       sigFormat: await resolveSigFormat(),
     }
@@ -270,8 +383,9 @@ async function signWithRedirect(flow: string): Promise<void> {
       return
     }
     signing.fail('signing.error.generic')
-  } catch {
-    /* begin already set the failed state */
+  } catch (err) {
+    // Otherwise begin already set the failed state.
+    if (isUnconfirmed(err)) await askAfterRefusal()
   }
 }
 
@@ -663,6 +777,7 @@ function goBack(): void {
     <ValidationReport
       v-if="showReport && signing.validation"
       :validation="signing.validation"
+      :not-signed-by-all="markedFiles"
       @back="showReport = false"
     />
 
@@ -770,9 +885,17 @@ function goBack(): void {
             <p class="mt-2 text-[13.5px] leading-relaxed text-green-deep">{{ t('signing.means.body') }}</p>
           </div>
 
-          <div class="mt-6 flex justify-between">
+          <ConfirmUnsignedFiles
+            v-if="asking"
+            class="mt-6"
+            :files="markedFiles"
+            :label="t('signing.signCta')"
+            @confirm="confirmFiles"
+            @cancel="cancelFiles"
+          />
+          <div v-else class="mt-6 flex justify-between">
             <Button variant="outline" @click="goBack">{{ t('common.back') }}</Button>
-            <Button :disabled="continueBlocked" @click="sign(selectedFlow)">
+            <Button ref="signButton" :disabled="continueBlocked || starting" @click="sign(selectedFlow)">
               {{ t('signing.signCta') }}
             </Button>
           </div>
@@ -885,7 +1008,7 @@ function goBack(): void {
         :download-error="downloadError"
         :back-to-hub="!fromWizard"
         :return-to="returnTo"
-        @view-report="showReport = true"
+        @view-report="openReport"
         @return-to="goReturn"
         @retry="retryValidation"
         @download="downloadResult"

@@ -55,6 +55,8 @@ export interface InnerFile {
   name: string
   mediaType?: string
   size?: number
+  // At least one signature of the container does not cover this file.
+  notSignedByAll?: boolean
 }
 
 // The bundle / rebundle response: the unsigned container row plus what's inside it.

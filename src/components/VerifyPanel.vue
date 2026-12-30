@@ -82,6 +82,7 @@ function reset() {
     <ValidationReport
       :validation="validation"
       :document-name="fileName"
+      :not-signed-by-all="validation.filesNotSignedByAll"
       :back-label="t('verify.validateNext')"
       @back="reset"
     />
