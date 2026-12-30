@@ -65,7 +65,7 @@
       "notSigned": "This document carries no signature — there is nothing to verify.",
       "unsupportedType": "Only a signed PDF or ASiC-E container (.pdf, .asice, .edoc, .sce) can be verified.",
       "malformed": "This file can't be read as a signed document — it may be damaged or mislabeled.",
-      "tooLarge": "This file is too large. The limit is 25 MB.",
+      "tooLarge": "This file is too large, or its container holds more than can be checked here. The limit for a file is 25 MB.",
       "rateLimited": "Too many verification requests — please wait a moment and try again.",
       "upstream": "The validation service is temporarily unavailable. Please try again shortly."
     },
@@ -411,7 +411,7 @@
       "err": {
         "generic": "Upload failed. Please try again.",
         "malformed": "This file can't be accepted — it doesn't match its file type or is damaged. Check the file and try again.",
-        "tooLarge": "This file is too large. The limit per file is 25 MB.",
+        "tooLarge": "This file is too large, or its container holds more than can be taken. The limit for a file is 25 MB.",
         "infected": "This file was rejected by the malware scan.",
         "cannotBundle": "These files can't be combined into one container.",
         "cannotBundleFile": "{name} can't join this set — it was removed; your other files are still staged."

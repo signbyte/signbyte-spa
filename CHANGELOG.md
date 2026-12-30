@@ -5,6 +5,9 @@ deploys the portal or integrates against it.
 
 ## v0.6.1
 
+**The words for a file that is too large say what else it may be:** a signed container can also be refused for how
+much it holds inside, on the public check page and at a new signing.
+
 **A container without any signature is no longer called signed when a new signing is started from its page**, and
 its files can no longer be reordered or removed one by one right after the upload, which the service refused anyway.
 

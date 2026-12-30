@@ -38,3 +38,21 @@ describe('i18n messages compile', () => {
     expect(leafKeys(en as Record<string, unknown>).sort()).toEqual(leafKeys(lv as Record<string, unknown>).sort())
   })
 })
+
+// A refusal for size may be about the file or about what its container holds.
+describe('the words for a file that is too large', () => {
+  it('names both causes on the check page and at a new signing', () => {
+    expect(en.verify.err.tooLarge).toBe(
+      'This file is too large, or its container holds more than can be checked here. The limit for a file is 25 MB.',
+    )
+    expect(lv.verify.err.tooLarge).toBe(
+      'Fails ir par lielu, vai konteinerā ir vairāk, nekā šeit var pārbaudīt. Viena faila limits ir 25 MB.',
+    )
+    expect(en.newSigning.document.err.tooLarge).toBe(
+      'This file is too large, or its container holds more than can be taken. The limit for a file is 25 MB.',
+    )
+    expect(lv.newSigning.document.err.tooLarge).toBe(
+      'Fails ir par lielu, vai konteinerā ir vairāk, nekā var pieņemt. Viena faila limits ir 25 MB.',
+    )
+  })
+})

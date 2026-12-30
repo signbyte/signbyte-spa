@@ -65,7 +65,7 @@
       "notSigned": "Šim dokumentam nav paraksta — nav ko pārbaudīt.",
       "unsupportedType": "Pārbaudīt var tikai parakstītu PDF vai ASiC-E konteineru (.pdf, .asice, .edoc, .sce).",
       "malformed": "Šo failu nevar nolasīt kā parakstītu dokumentu — tas var būt bojāts vai ar neatbilstošu faila tipu.",
-      "tooLarge": "Fails ir par lielu. Limits ir 25 MB.",
+      "tooLarge": "Fails ir par lielu, vai konteinerā ir vairāk, nekā šeit var pārbaudīt. Viena faila limits ir 25 MB.",
       "rateLimited": "Pārāk daudz pārbaudes pieprasījumu — lūdzu, uzgaidiet brīdi un mēģiniet vēlreiz.",
       "upstream": "Pārbaudes serviss īslaicīgi nav pieejams. Lūdzu, mēģiniet vēlreiz pēc brīža."
     },
@@ -411,7 +411,7 @@
       "err": {
         "generic": "Augšupielāde neizdevās. Lūdzu, mēģiniet vēlreiz.",
         "malformed": "Šo failu nevar pieņemt — tas neatbilst savam faila tipam vai ir bojāts. Pārbaudiet failu un mēģiniet vēlreiz.",
-        "tooLarge": "Fails ir par lielu. Viena faila limits ir 25 MB.",
+        "tooLarge": "Fails ir par lielu, vai konteinerā ir vairāk, nekā var pieņemt. Viena faila limits ir 25 MB.",
         "infected": "Failu noraidīja ļaunatūras pārbaude.",
         "cannotBundle": "Šos failus nevar apvienot vienā konteinerā.",
         "cannotBundleFile": "{name} nevar pievienot šim komplektam — tas tika noņemts; pārējie faili joprojām ir pievienoti."
