@@ -330,3 +330,161 @@ describe('NewSigningView — the co-signer’s code keeps the country it names',
     expect(w.get('#cosigner-error').text()).toBe(sentence)
   })
 })
+
+// A new signing over a service that answers when the test says so. `waiting` holds the
+// requests not answered yet, by their last word: the name of an uploaded file, or bundle
+// or rebundle.
+async function slowService() {
+  const waiting = new Map<string, (refusal?: unknown) => void>()
+  const held = <T>(name: string, answer: () => T) =>
+    new Promise<T>((resolve, reject) => {
+      waiting.set(name, (refusal) => {
+        waiting.delete(name)
+        if (refusal) reject(refusal)
+        else resolve(answer())
+      })
+    })
+  // What the container holds, by name; an uploaded file is known by its id until then.
+  let kept: string[] = []
+  const set = () => ({
+    id: 'set-1',
+    filename: 'a.asice',
+    status: 'received',
+    innerFiles: kept.map((name) => ({ name, mediaType: 'text/plain', size: 1 })),
+  })
+  const nameOf = (id: string) => id.replace(/^id-of-/, '')
+  vi.mocked(api.get).mockImplementation(async (path: string) => {
+    if (path.includes('/preview')) return { documentId: 'set-1', renderable: false }
+    if (path === '/documents') return { documents: [] }
+
+    return { id: path.split('/').pop(), filename: 'a.txt', mime: 'text/plain', status: 'received' }
+  })
+  vi.mocked(api.postForm).mockImplementation(async (_: string, form: FormData) => {
+    const { name } = form.get('file') as File
+
+    return held(name, () => ({ id: `id-of-${name}` }))
+  })
+  vi.mocked(api.post).mockImplementation(async (path: string, body?: unknown) => {
+    const { sourceIds, entries } = body as { sourceIds?: string[]; entries?: { name?: string; sourceId?: string }[] }
+
+    return held(path.split('/').pop()!, () => {
+      kept = sourceIds ? sourceIds.map(nameOf) : entries!.map((e) => e.name ?? nameOf(e.sourceId!))
+
+      return set()
+    })
+  })
+
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/sign/new', name: 'sign-new', component: NewSigningView }],
+  })
+  await router.push('/sign/new')
+  await router.isReady()
+  const w = mount(NewSigningView, {
+    global: {
+      plugins: [pinia, router, i18n],
+      stubs: { AppShell: { template: '<div><slot /></div>' }, SigningStepper: true },
+    },
+  })
+  await flushPromises()
+
+  const give = async (...names: string[]) => {
+    const input = w.find('input[type="file"]')
+    Object.defineProperty(input.element, 'files', {
+      value: names.map((n) => new File(['x'], n, { type: 'text/plain' })),
+      configurable: true,
+    })
+    await input.trigger('change')
+    await flushPromises()
+  }
+  const answer = async (name: string, refusal?: unknown) => {
+    expect([...waiting.keys()], `a request for ${name}`).toContain(name)
+    waiting.get(name)!(refusal)
+    await flushPromises()
+  }
+
+  return {
+    w,
+    give,
+    answer,
+    waiting: () => [...waiting.keys()],
+    listed: () => w.findAll('li[role="option"] span.font-semibold').map((s) => s.text()),
+    kept: () => kept,
+    removers: () => w.findAll('button[aria-label="Remove file"]'),
+    forward: () => w.findAll('button').find((b) => b.text() === 'Continue to review')!,
+  }
+}
+
+describe('NewSigningView — files given while the set is being saved', () => {
+  it('takes a file given while a removal is being saved', async () => {
+    const s = await slowService()
+    await s.give('a.txt', 'b.txt')
+    await s.answer('a.txt')
+    await s.answer('b.txt')
+    await s.answer('bundle')
+    expect(s.listed()).toEqual(['a.txt', 'b.txt'])
+
+    await s.removers()[1].trigger('click')
+    await flushPromises()
+    await s.give('c.txt')
+    // Not sent yet: it is added to what the removal leaves.
+    expect(s.waiting()).toEqual(['rebundle'])
+    expect(s.w.text()).toContain('Uploading')
+
+    await s.answer('rebundle')
+    await s.answer('c.txt')
+    await s.answer('rebundle')
+    expect(s.kept()).toEqual(['a.txt', 'c.txt'])
+    expect(s.listed()).toEqual(['a.txt', 'c.txt'])
+    expect(s.w.text()).not.toContain('Uploading')
+  })
+
+  it('takes one batch after the other, in the order they were given', async () => {
+    const s = await slowService()
+    await s.give('a.txt')
+    await s.give('b.txt')
+    await s.give('c.txt')
+    expect(s.waiting()).toEqual(['a.txt'])
+
+    for (const request of ['a.txt', 'bundle', 'b.txt', 'rebundle', 'c.txt', 'rebundle']) await s.answer(request)
+    expect(s.kept()).toEqual(['a.txt', 'b.txt', 'c.txt'])
+    expect(s.listed()).toEqual(['a.txt', 'b.txt', 'c.txt'])
+    expect(s.waiting()).toEqual([])
+  })
+
+  it('goes on to the review, and lets a file be taken out, only when every file is in', async () => {
+    const s = await slowService()
+    await s.give('a.txt', 'b.txt')
+    await s.answer('a.txt')
+    await s.answer('b.txt')
+    await s.answer('bundle')
+    expect(s.forward().attributes('disabled')).toBeUndefined()
+
+    await s.give('c.txt')
+    for (const request of ['c.txt', 'rebundle']) {
+      expect(s.forward().attributes('disabled'), request).toBeDefined()
+      expect(s.removers().every((b) => b.attributes('disabled') !== undefined), request).toBe(true)
+      await s.answer(request)
+    }
+    expect(s.forward().attributes('disabled')).toBeUndefined()
+    expect(s.removers().map((b) => b.attributes('disabled'))).toEqual([undefined, undefined, undefined])
+  })
+
+  it('keeps saying why a file was refused while the next one goes in', async () => {
+    const s = await slowService()
+    await s.give('a.txt')
+    await s.give('b.txt')
+    await s.answer('a.txt', toApiError(422, { code: 'err:document:infectedUpload' }))
+    await s.answer('b.txt')
+    await s.answer('bundle')
+
+    expect(s.listed()).toEqual(['b.txt'])
+    expect(s.w.get('[role="alert"]').text()).toBe('This file was rejected by the malware scan.')
+
+    // Another file given after that is a new start.
+    await s.give('c.txt')
+    expect(s.w.find('[role="alert"]').exists()).toBe(false)
+  })
+})

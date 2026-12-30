@@ -31,6 +31,11 @@ added. A confirmation is taken back when the file is taken out of the draft.
 Needs the platform's services of the same release, so update the services before this application. With older services
 nothing is marked and nothing is asked.
 
+**No file is lost while the set of files of a new signing is being saved.** A file dropped or chosen in that moment was
+ignored without a word, and two changes at once could push one another out. Files now wait for their turn and go in in
+the order they were given. Until they are in, "Continue to review" and the buttons that take a file out or move it
+wait too.
+
 **A co-signer's code keeps the country it names.** A cross-border code (`EE/LV/…`), or a code of a country the list does
 not offer (`PNOGB-…`), lost its country when the field was left, and its digits were read again as a code of the country
 chosen beside it. With Latvia chosen, an Estonian code became a Latvian one: somebody else's. Now the country beside the

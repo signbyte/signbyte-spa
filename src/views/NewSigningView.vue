@@ -72,7 +72,21 @@ const containerName = ref('') // that container's OWN filename, kept alongside i
 // filename: `staged` holds the files INSIDE it, so the first of those names an
 // enclosed file, not the document. Only a lone loose PDF is itself the staged item.
 const signedThingName = computed(() => containerName.value || selectedDoc.value?.name)
-const busy = ref(false) // a bundle/rebundle is in flight — staging controls are disabled
+// Changes to the staged set run one after another: each is saved before the next one
+// starts, and starts from what that one left. Until the last is saved nothing else may be
+// done with the set, except to give it more files, which wait for their turn.
+const unsaved = ref(0)
+const saving = computed(() => unsaved.value > 0)
+let lastChange: Promise<unknown> = Promise.resolve()
+function inTurn(change: () => Promise<void>): Promise<void> {
+  unsaved.value++
+  const turn = lastChange.then(change).finally(() => {
+    unsaved.value--
+  })
+  lastChange = turn.catch(() => {})
+
+  return turn
+}
 const activeKey = ref('') // the staged item currently shown in Review
 const multiDoc = computed(() => staged.value.length >= 2)
 // The lone-PDF loose case: a single PDF not (yet) in a container. Its wrap choice is
@@ -154,7 +168,9 @@ const wrapOn = computed(() => wrapForced.value || wrapInContainer.value)
 // non-PDF), and rebundled on every draft edit. ---
 const fileInput = ref<HTMLInputElement | null>(null)
 const dragOver = ref(false)
-const uploading = ref(false)
+// Batches of files that were given and are not in the set yet.
+const givenBatches = ref(0)
+const uploading = computed(() => givenBatches.value > 0)
 // The upload-failure message key: '' = no error; otherwise a suffix under
 // newSigning.document.err.* mapped from the API's typed rejection.
 const uploadErrorKey = ref('')
@@ -206,14 +222,11 @@ async function undoChange(previous: Staged[]) {
   changeFailed.value = true
   staged.value = previous
   if (!containerId.value) return
-  busy.value = true
   try {
     const held = (await docs.get(containerId.value)).innerFiles
     if (held?.length) staged.value = held.map(innerToStaged)
   } catch {
     /* unreadable - the list stays as it was before the change */
-  } finally {
-    busy.value = false
   }
 }
 
@@ -227,7 +240,6 @@ async function reconcile(): Promise<boolean> {
   if (n === 0) return true
   const wantContainer = containerId.value ? true : n >= 2 || (n === 1 && !isPdf(items[0].mime))
   if (!wantContainer) return true // a lone PDF stays a loose source (its wrap choice rides begin)
-  busy.value = true
   try {
     if (!containerId.value) {
       const b = await docs.bundle(items.map((s) => s.sourceId as string))
@@ -247,8 +259,6 @@ async function reconcile(): Promise<boolean> {
   } catch (e) {
     noteOutForSigning(e)
     return false
-  } finally {
-    busy.value = false
   }
 }
 
@@ -312,21 +322,35 @@ async function recoverRefusedSet(
 // The file(s) named by the cannotBundleFile message.
 const cannotBundleName = ref('')
 
+// The picked or dropped files, taken in their turn. The list is copied at once: the
+// browser empties it when the input is cleared, which lets the same file be picked again.
+// What the last change left to say goes now, not when the turn comes: by then it may be
+// about the files given just before.
+async function uploadFiles(files: FileList | null) {
+  const given = Array.from(files ?? [])
+  if (fileInput.value) fileInput.value.value = ''
+  if (given.length === 0) return
+  uploadErrorKey.value = ''
+  cannotBundleName.value = ''
+  clearChangeNotes()
+  givenBatches.value++
+  try {
+    await inTurn(() => takeFiles(given))
+  } finally {
+    givenBatches.value--
+  }
+}
+
 // Every picked/dropped file is uploaded (a loose source), appended in order, then
 // the set is committed — the sender's order is the container's inner-file order. A
 // gate rejection stops the batch there (earlier files stay staged). When the staged
 // draft is a SIGNED container, new files CONVERT it: a fresh outer container is
 // built with the signed one riding inside as an annex data object.
-async function uploadFiles(files: FileList | null) {
-  if (!files || files.length === 0 || busy.value) return
-  uploading.value = true
-  uploadErrorKey.value = ''
-  cannotBundleName.value = ''
-  clearChangeNotes()
+async function takeFiles(files: File[]) {
   const fresh: Staged[] = []
   const freshSigned = new Set<string>()
   try {
-    for (const file of Array.from(files)) {
+    for (const file of files) {
       const result = await docs.upload(file)
       fresh.push({ key: result.id, name: file.name, mime: file.type, size: file.size, sourceId: result.id })
       if (result.hasSignatures) {
@@ -336,9 +360,6 @@ async function uploadFiles(files: FileList | null) {
     }
   } catch (e) {
     uploadErrorKey.value = uploadFailureKey(e)
-  } finally {
-    uploading.value = false
-    if (fileInput.value) fileInput.value.value = ''
   }
   if (fresh.length === 0) return
 
@@ -370,7 +391,6 @@ async function uploadFiles(files: FileList | null) {
   if (containerId.value && containerLocked.value) {
     const convert = async (items: Staged[]): Promise<boolean> => {
       const inputs = [containerId.value, ...items.filter((s) => s.sourceId).map((s) => s.sourceId as string)]
-      busy.value = true
       try {
         const b = await docs.bundle(inputs)
         containerId.value = b.id
@@ -384,8 +404,6 @@ async function uploadFiles(files: FileList | null) {
       } catch (e) {
         noteOutForSigning(e)
         return false
-      } finally {
-        busy.value = false
       }
     }
     if (!(await convert(fresh))) {
@@ -405,13 +423,15 @@ async function uploadFiles(files: FileList | null) {
 // Remove one staged file. The last one tears down the draft (delete the container or
 // the lone loose source); otherwise the set rebundles to what remains.
 async function removeStaged(item: Staged) {
-  if (busy.value) return
+  if (!saving.value) await inTurn(() => takeOut(item))
+}
+
+async function takeOut(item: Staged) {
   clearChangeNotes()
   // A locked (adopted, signed) container has no per-file removal — its contents are
   // immutable, so removing any row removes the whole staged document.
   const next = containerLocked.value ? [] : staged.value.filter((s) => s.key !== item.key)
   if (next.length === 0) {
-    busy.value = true
     try {
       if (containerId.value) {
         await docs.remove(containerId.value)
@@ -427,8 +447,6 @@ async function removeStaged(item: Staged) {
     } catch (e) {
       noteOutForSigning(e)
       if (!outForSigningDocId.value) uploadErrorKey.value = 'generic'
-    } finally {
-      busy.value = false
     }
     return
   }
@@ -441,7 +459,10 @@ async function removeStaged(item: Staged) {
 // Reorder a staged row (the OrderableList emits the move; the array is ours), then
 // rebundle so the container's inner-file order matches.
 async function moveStaged(from: number, to: number) {
-  if (busy.value || containerLocked.value) return
+  if (!saving.value && !containerLocked.value) await inTurn(() => reorder(from, to))
+}
+
+async function reorder(from: number, to: number) {
   const next = [...staged.value]
   const [moved] = next.splice(from, 1)
   next.splice(to, 0, moved)
@@ -868,7 +889,7 @@ async function onDownload() {
             :items="listedDocs"
             :item-key="(d) => d.key"
             :label="(d) => shownName(d.name)"
-            :orderable="multiDoc && !busy && !containerLocked"
+            :orderable="multiDoc && !saving && !containerLocked"
             @move="moveStaged"
           >
             <template #default="{ item }">
@@ -886,7 +907,8 @@ async function onDownload() {
               </span>
               <button
                 type="button"
-                class="grid h-7 w-7 shrink-0 place-items-center rounded-chip text-faint transition-colors hover:bg-band hover:text-ink"
+                class="grid h-7 w-7 shrink-0 place-items-center rounded-chip text-faint transition-colors hover:bg-band hover:text-ink disabled:pointer-events-none disabled:opacity-50"
+                :disabled="saving"
                 :aria-label="t('newSigning.document.remove')"
                 @click="removeStaged(item)"
               >
@@ -950,7 +972,7 @@ async function onDownload() {
         </p>
 
         <div class="mt-6 flex justify-end">
-          <Button :disabled="staged.length === 0 || busy" @click="toReview">{{ t('newSigning.document.continue') }}</Button>
+          <Button :disabled="staged.length === 0 || saving" @click="toReview">{{ t('newSigning.document.continue') }}</Button>
         </div>
       </section>
 
