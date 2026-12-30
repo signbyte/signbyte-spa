@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppShell from '@/components/AppShell.vue'
@@ -7,7 +7,12 @@ import { Button } from '@/components/ui/button'
 import SigningStepper from '@/components/SigningStepper.vue'
 import DocumentPreview from '@/components/DocumentPreview.vue'
 import OrderableList from '@/components/OrderableList.vue'
-import { useDocumentsStore } from '@/stores/documents'
+import ConfirmUnsignedFiles from '@/components/ConfirmUnsignedFiles.vue'
+import UnsignedFileStrip from '@/components/UnsignedFileStrip.vue'
+import UnsignedFileTag from '@/components/UnsignedFileTag.vue'
+import { markedNames, namesMarkedInside, shownName } from '@/lib/unsigned-files'
+import { useFileConfirmationsStore } from '@/stores/fileConfirmations'
+import { useDocumentsStore, type InnerFile } from '@/stores/documents'
 import { ApiError } from '@/lib/api'
 import { useEnvelopesStore, type SlotDraft } from '@/stores/envelopes'
 import { useSessionStore } from '@/stores/session'
@@ -30,6 +35,7 @@ const { t, locale } = useI18n()
 const docs = useDocumentsStore()
 const envelopes = useEnvelopesStore()
 const session = useSessionStore()
+const confirmations = useFileConfirmationsStore()
 
 type Step = 'document' | 'review' | 'recipients' | 'send'
 const steps: Step[] = ['document', 'review', 'recipients', 'send']
@@ -49,6 +55,8 @@ interface Staged {
   size: number
   sourceId?: string
   innerName?: string
+  notSignedByAll?: boolean
+  holdsUnsignedFile?: boolean
 }
 const staged = ref<Staged[]>([])
 const selectedDocs = computed(() => staged.value) // the ordered staged list the UI renders
@@ -64,7 +72,21 @@ const containerName = ref('') // that container's OWN filename, kept alongside i
 // filename: `staged` holds the files INSIDE it, so the first of those names an
 // enclosed file, not the document. Only a lone loose PDF is itself the staged item.
 const signedThingName = computed(() => containerName.value || selectedDoc.value?.name)
-const busy = ref(false) // a bundle/rebundle is in flight — staging controls are disabled
+// Changes to the staged set run one after another: each is saved before the next one
+// starts, and starts from what that one left. Until the last is saved nothing else may be
+// done with the set, except to give it more files, which wait for their turn.
+const unsaved = ref(0)
+const saving = computed(() => unsaved.value > 0)
+let lastChange: Promise<unknown> = Promise.resolve()
+function inTurn(change: () => Promise<void>): Promise<void> {
+  unsaved.value++
+  const turn = lastChange.then(change).finally(() => {
+    unsaved.value--
+  })
+  lastChange = turn.catch(() => {})
+
+  return turn
+}
 const activeKey = ref('') // the staged item currently shown in Review
 const multiDoc = computed(() => staged.value.length >= 2)
 // The lone-PDF loose case: a single PDF not (yet) in a container. Its wrap choice is
@@ -74,8 +96,27 @@ const lonePdf = computed(
   () => staged.value.length === 1 && !containerId.value && isPdf(staged.value[0].mime),
 )
 
-function innerToStaged(f: { name: string; mediaType?: string; size?: number }): Staged {
-  return { key: f.name, name: f.name, mime: f.mediaType ?? '', size: f.size ?? 0, innerName: f.name }
+function innerToStaged(f: InnerFile): Staged {
+  return {
+    key: f.name,
+    name: f.name,
+    mime: f.mediaType ?? '',
+    size: f.size ?? 0,
+    innerName: f.name,
+    notSignedByAll: f.notSignedByAll,
+    holdsUnsignedFile: f.holdsUnsignedFile,
+  }
+}
+
+// A container's status `signed` says only that it is not to be changed: an uploaded
+// one has it with or without a signature. Whether it holds one, its chain says;
+// unreadable, nothing is claimed.
+async function carriesSignatures(documentId: string): Promise<boolean> {
+  try {
+    return Boolean((await docs.chain(documentId)).hasSignatures)
+  } catch {
+    return false
+  }
 }
 
 // Arriving with ?doc= stages an EXISTING draft and enters at Review, without
@@ -97,7 +138,7 @@ onMounted(async () => {
       // container carrying it as an annex.
       if (meta.status === 'signed') {
         containerLocked.value = true
-        hadSignedUpload.value = true
+        hadSignedUpload.value = await carriesSignatures(meta.id)
         adoptedMeta.value = { key: meta.id, name: meta.filename, mime: meta.mime, size: meta.size ?? 0 }
       }
     } else {
@@ -127,7 +168,9 @@ const wrapOn = computed(() => wrapForced.value || wrapInContainer.value)
 // non-PDF), and rebundled on every draft edit. ---
 const fileInput = ref<HTMLInputElement | null>(null)
 const dragOver = ref(false)
-const uploading = ref(false)
+// Batches of files that were given and are not in the set yet.
+const givenBatches = ref(0)
+const uploading = computed(() => givenBatches.value > 0)
 // The upload-failure message key: '' = no error; otherwise a suffix under
 // newSigning.document.err.* mapped from the API's typed rejection.
 const uploadErrorKey = ref('')
@@ -179,14 +222,11 @@ async function undoChange(previous: Staged[]) {
   changeFailed.value = true
   staged.value = previous
   if (!containerId.value) return
-  busy.value = true
   try {
     const held = (await docs.get(containerId.value)).innerFiles
     if (held?.length) staged.value = held.map(innerToStaged)
   } catch {
     /* unreadable - the list stays as it was before the change */
-  } finally {
-    busy.value = false
   }
 }
 
@@ -200,7 +240,6 @@ async function reconcile(): Promise<boolean> {
   if (n === 0) return true
   const wantContainer = containerId.value ? true : n >= 2 || (n === 1 && !isPdf(items[0].mime))
   if (!wantContainer) return true // a lone PDF stays a loose source (its wrap choice rides begin)
-  busy.value = true
   try {
     if (!containerId.value) {
       const b = await docs.bundle(items.map((s) => s.sourceId as string))
@@ -220,8 +259,6 @@ async function reconcile(): Promise<boolean> {
   } catch (e) {
     noteOutForSigning(e)
     return false
-  } finally {
-    busy.value = false
   }
 }
 
@@ -285,21 +322,35 @@ async function recoverRefusedSet(
 // The file(s) named by the cannotBundleFile message.
 const cannotBundleName = ref('')
 
+// The picked or dropped files, taken in their turn. The list is copied at once: the
+// browser empties it when the input is cleared, which lets the same file be picked again.
+// What the last change left to say goes now, not when the turn comes: by then it may be
+// about the files given just before.
+async function uploadFiles(files: FileList | null) {
+  const given = Array.from(files ?? [])
+  if (fileInput.value) fileInput.value.value = ''
+  if (given.length === 0) return
+  uploadErrorKey.value = ''
+  cannotBundleName.value = ''
+  clearChangeNotes()
+  givenBatches.value++
+  try {
+    await inTurn(() => takeFiles(given))
+  } finally {
+    givenBatches.value--
+  }
+}
+
 // Every picked/dropped file is uploaded (a loose source), appended in order, then
 // the set is committed — the sender's order is the container's inner-file order. A
 // gate rejection stops the batch there (earlier files stay staged). When the staged
 // draft is a SIGNED container, new files CONVERT it: a fresh outer container is
 // built with the signed one riding inside as an annex data object.
-async function uploadFiles(files: FileList | null) {
-  if (!files || files.length === 0 || busy.value) return
-  uploading.value = true
-  uploadErrorKey.value = ''
-  cannotBundleName.value = ''
-  clearChangeNotes()
+async function takeFiles(files: File[]) {
   const fresh: Staged[] = []
   const freshSigned = new Set<string>()
   try {
-    for (const file of Array.from(files)) {
+    for (const file of files) {
       const result = await docs.upload(file)
       fresh.push({ key: result.id, name: file.name, mime: file.type, size: file.size, sourceId: result.id })
       if (result.hasSignatures) {
@@ -309,9 +360,6 @@ async function uploadFiles(files: FileList | null) {
     }
   } catch (e) {
     uploadErrorKey.value = uploadFailureKey(e)
-  } finally {
-    uploading.value = false
-    if (fileInput.value) fileInput.value.value = ''
   }
   if (fresh.length === 0) return
 
@@ -325,7 +373,7 @@ async function uploadFiles(files: FileList | null) {
       if (meta.innerFiles && meta.innerFiles.length > 0) {
         containerId.value = meta.id
         containerName.value = meta.filename
-        containerLocked.value = freshSigned.has(meta.id)
+        containerLocked.value = meta.status === 'signed' || freshSigned.has(meta.id)
         adoptedMeta.value = { key: meta.id, name: meta.filename, mime: meta.mime, size: meta.size ?? 0 }
         staged.value = meta.innerFiles.map(innerToStaged)
         activeKey.value = staged.value[0]?.key ?? ''
@@ -343,7 +391,6 @@ async function uploadFiles(files: FileList | null) {
   if (containerId.value && containerLocked.value) {
     const convert = async (items: Staged[]): Promise<boolean> => {
       const inputs = [containerId.value, ...items.filter((s) => s.sourceId).map((s) => s.sourceId as string)]
-      busy.value = true
       try {
         const b = await docs.bundle(inputs)
         containerId.value = b.id
@@ -357,8 +404,6 @@ async function uploadFiles(files: FileList | null) {
       } catch (e) {
         noteOutForSigning(e)
         return false
-      } finally {
-        busy.value = false
       }
     }
     if (!(await convert(fresh))) {
@@ -378,13 +423,15 @@ async function uploadFiles(files: FileList | null) {
 // Remove one staged file. The last one tears down the draft (delete the container or
 // the lone loose source); otherwise the set rebundles to what remains.
 async function removeStaged(item: Staged) {
-  if (busy.value) return
+  if (!saving.value) await inTurn(() => takeOut(item))
+}
+
+async function takeOut(item: Staged) {
   clearChangeNotes()
   // A locked (adopted, signed) container has no per-file removal — its contents are
   // immutable, so removing any row removes the whole staged document.
   const next = containerLocked.value ? [] : staged.value.filter((s) => s.key !== item.key)
   if (next.length === 0) {
-    busy.value = true
     try {
       if (containerId.value) {
         await docs.remove(containerId.value)
@@ -400,20 +447,22 @@ async function removeStaged(item: Staged) {
     } catch (e) {
       noteOutForSigning(e)
       if (!outForSigningDocId.value) uploadErrorKey.value = 'generic'
-    } finally {
-      busy.value = false
     }
     return
   }
   const previous = staged.value
   staged.value = next
+  confirmations.withdraw(containerId.value, item.name)
   if (!(await reconcile())) await undoChange(previous)
 }
 
 // Reorder a staged row (the OrderableList emits the move; the array is ours), then
 // rebundle so the container's inner-file order matches.
 async function moveStaged(from: number, to: number) {
-  if (busy.value || containerLocked.value) return
+  if (!saving.value && !containerLocked.value) await inTurn(() => reorder(from, to))
+}
+
+async function reorder(from: number, to: number) {
   const next = [...staged.value]
   const [moved] = next.splice(from, 1)
   next.splice(to, 0, moved)
@@ -472,25 +521,26 @@ const countryOptions = computed(() => countryGroups(locale.value))
 const coSignerPlaceholder = computed(() => placeholderFor(coSignerCountry.value))
 
 // What the field shows once it is left: every way of writing one code becomes the one the
-// platform will use. A code that named its own country moves the dropdown to that country,
-// so the two controls never disagree about who is being invited.
+// platform will use. The dropdown follows the code's own country when the list offers it.
+// When it does not, the dropdown stays and the field keeps the country instead, so the two
+// controls together always name the person who was typed.
 function settleCoSigner() {
   const parsed = coSignerCode.value
   if (!parsed.ok) return
-  if (parsed.code.countryFromValue && isSigningCountry(parsed.code.country)) {
-    coSignerCountry.value = parsed.code.country
-  }
-  coSigner.value = collapsedInput(parsed.code)
+  if (isSigningCountry(parsed.code.country)) coSignerCountry.value = parsed.code.country
+  coSigner.value = collapsedInput(parsed.code, coSignerCountry.value)
 }
 
-// Why a code cannot be used, said in a way somebody can act on. The country is named
-// grammatically where this language has a word for it, and by its own name where it does
-// not — so a country gaining a shape rule can never leave a sentence half-translated.
+// Why a code cannot be used, said in a way somebody can act on. The country named is the
+// one whose format refused the code: the code's own where it names one, not the chosen one.
+// It is named grammatically where this language has a word for it, and by its own name where
+// it does not — so a country gaining a shape rule can never leave a sentence half-translated.
 const coSignerMessage = computed(() => {
   const parsed = coSignerCode.value
   if (parsed.ok) return ''
-  const word = COUNTRY_WORD[locale.value]?.[coSignerCountry.value]
-  const country = countryName(coSignerCountry.value)
+  const refusedBy = parsed.country ?? coSignerCountry.value
+  const word = COUNTRY_WORD[locale.value]?.[refusedBy]
+  const country = countryName(refusedBy)
   switch (parsed.problem) {
     case 'length':
       return word
@@ -610,6 +660,33 @@ function toReview() {
 }
 function toRecipients() {
   step.value = 'recipients'
+}
+
+// Leaving the review of a container with files not everybody has signed asks first.
+const markedFiles = computed(() => markedNames(staged.value))
+const markedInside = computed(() => namesMarkedInside(staged.value))
+const asking = ref(false)
+const continueButton = ref<{ $el: HTMLElement } | null>(null)
+
+function continueReview() {
+  if (markedFiles.value.length && !confirmations.isConfirmed([containerId.value], markedFiles.value)) {
+    asking.value = true
+
+    return
+  }
+  toRecipients()
+}
+
+function confirmFiles() {
+  confirmations.confirm([containerId.value], markedFiles.value)
+  asking.value = false
+  toRecipients()
+}
+
+async function cancelFiles() {
+  asking.value = false
+  await nextTick()
+  continueButton.value?.$el.focus()
 }
 
 // The commit spinner + failure state, shared by both commit points (the self-sign
@@ -811,8 +888,8 @@ async function onDownload() {
             class="mt-5"
             :items="listedDocs"
             :item-key="(d) => d.key"
-            :label="(d) => d.name"
-            :orderable="multiDoc && !busy && !containerLocked"
+            :label="(d) => shownName(d.name)"
+            :orderable="multiDoc && !saving && !containerLocked"
             @move="moveStaged"
           >
             <template #default="{ item }">
@@ -823,14 +900,15 @@ async function onDownload() {
                 </svg>
               </span>
               <span class="min-w-0 flex-1">
-                <span class="block truncate font-semibold text-ink">{{ item.name }}</span>
+                <span class="block truncate font-semibold text-ink">{{ shownName(item.name) }}</span>
                 <span class="block truncate font-mono text-[11.5px] text-faint">
                   {{ typeLabel(item) }} · {{ formatSize(item.size) }}
                 </span>
               </span>
               <button
                 type="button"
-                class="grid h-7 w-7 shrink-0 place-items-center rounded-chip text-faint transition-colors hover:bg-band hover:text-ink"
+                class="grid h-7 w-7 shrink-0 place-items-center rounded-chip text-faint transition-colors hover:bg-band hover:text-ink disabled:pointer-events-none disabled:opacity-50"
+                :disabled="saving"
                 :aria-label="t('newSigning.document.remove')"
                 @click="removeStaged(item)"
               >
@@ -894,7 +972,7 @@ async function onDownload() {
         </p>
 
         <div class="mt-6 flex justify-end">
-          <Button :disabled="staged.length === 0 || busy" @click="toReview">{{ t('newSigning.document.continue') }}</Button>
+          <Button :disabled="staged.length === 0 || saving" @click="toReview">{{ t('newSigning.document.continue') }}</Button>
         </div>
       </section>
 
@@ -920,17 +998,28 @@ async function onDownload() {
             type="button"
             role="tab"
             :aria-selected="activeKey === d.key"
-            class="max-w-[220px] truncate rounded-pill border px-3 py-1.5 font-mono text-[12px] transition-colors"
-            :class="activeKey === d.key ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-muted hover:bg-band'"
+            class="max-w-[220px] border px-3 py-1.5 text-left font-mono text-[12px] transition-colors"
+            :class="[
+              d.notSignedByAll ? 'rounded-btn' : 'rounded-pill',
+              activeKey === d.key
+                ? 'border-ink bg-ink text-white'
+                : d.notSignedByAll
+                  ? 'border-amber-line bg-amber-bg text-muted'
+                  : 'border-line bg-surface text-muted hover:bg-band',
+            ]"
             @click="activeKey = d.key"
           >
-            {{ i + 1 }} · {{ d.name }}
+            <span class="block truncate">{{ i + 1 }} · {{ shownName(d.name) }}</span>
+            <!-- Its own light ground: the mark stays readable on the selected, dark pill. -->
+            <UnsignedFileTag v-if="d.notSignedByAll" :inside="d.holdsUnsignedFile" class="mt-1 rounded-chip bg-amber-bg px-1.5 py-0.5 font-sans" />
           </button>
         </div>
 
         <!-- Review-only preview: the inert page images the user reads before signing,
              rendered on their behalf by the sandboxed preview service. Falls back to
              download-to-review for a type that cannot be rendered. -->
+        <UnsignedFileStrip v-if="activeStaged?.notSignedByAll" :inside="activeStaged.holdsUnsignedFile" class="mt-4" />
+
         <DocumentPreview
           :key="activeKey"
           :document-id="previewDocId"
@@ -940,9 +1029,18 @@ async function onDownload() {
           @download="onDownload"
         />
 
-        <div class="mt-6 flex justify-between">
+        <ConfirmUnsignedFiles
+          v-if="asking"
+          class="mt-6"
+          :files="markedFiles"
+          :inside="markedInside"
+          :label="t('newSigning.review.continue')"
+          @confirm="confirmFiles"
+          @cancel="cancelFiles"
+        />
+        <div v-else class="mt-6 flex justify-between">
           <Button variant="outline" @click="step = 'document'">{{ t('common.back') }}</Button>
-          <Button @click="toRecipients">{{ t('newSigning.review.continue') }}</Button>
+          <Button ref="continueButton" @click="continueReview">{{ t('newSigning.review.continue') }}</Button>
         </div>
       </section>
 
@@ -1112,11 +1210,11 @@ async function onDownload() {
             <dd class="min-w-0 text-right text-sm text-ink">
               <template v-if="multiDoc">
                 <span v-for="(d, i) in selectedDocs" :key="d.key" class="block truncate">
-                  {{ i + 1 }}. {{ d.name }}
+                  {{ i + 1 }}. {{ shownName(d.name) }}
                 </span>
                 <span class="block text-[12px] text-muted">{{ t('newSigning.send.bundleNote', { n: selectedDocs.length }) }}</span>
               </template>
-              <span v-else class="block truncate">{{ selectedDoc?.name }}</span>
+              <span v-else class="block truncate">{{ shownName(selectedDoc?.name ?? '') }}</span>
             </dd>
           </div>
           <div class="flex justify-between gap-4 py-3">

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api, ApiError } from '@/lib/api'
+import { FILES_NOT_SIGNED_BY_ALL } from '@/lib/unsigned-files'
 
 // The signing lifecycle, as the portal API drives it. The card-side phases
 // (reading-card, awaiting-card) are the in-browser Web eID handshake; the others
@@ -78,6 +79,8 @@ export interface BeginInput {
   // Which of the user's seals signs (the e-seal flow when they hold several;
   // ids come from the session's seals). Omitted with a single seal.
   sealId?: string
+  // The files not everybody has signed that the person said they sign too.
+  confirmedFiles?: string[]
 }
 
 // One signature within a validated document. A container can hold several (parallel
@@ -119,6 +122,8 @@ export interface Validation {
   revocationTime?: string
   maxValidityTime?: string
   signedFiles?: string[]
+  // The public check only: the files of the container that not every signature covers.
+  filesNotSignedByAll?: string[]
   warnings?: string[]
   errors?: string[]
   signatures?: SignatureInfo[]
@@ -136,6 +141,7 @@ function messageKey(err: unknown): string {
   if (err instanceof ApiError) {
     // Codes are the platform's err:domain:reason taxonomy, relayed from the service
     // that raised them (signflow/envelope) with the terminal code preserved.
+    if (err.code === 'err:document:changedAfterSigning') return 'signing.error.cannotSignHere'
     if (err.code === 'err:signing:bindingMismatch') return 'signing.error.binding'
     if (err.code === 'err:envelope:notEligible') return 'signing.error.notEligible'
     // Another party co-signed the same document while this signing was finalizing
@@ -166,6 +172,8 @@ const FINAL_FAILURES: Record<string, string> = {
   'err:signing:envelopeDeclined': 'signing.error.envelopeDeclined',
   'err:signing:envelopeExpired': 'signing.error.envelopeExpired',
   'err:signing:slotSigned': 'signing.error.slotSigned',
+  'err:signing:filesNotSignedByAll': 'signing.error.cannotSignHere',
+  'err:document:changedAfterSigning': 'signing.error.cannotSignHere',
 }
 
 // Whether "Try again" can help with a failure that is shown.
@@ -278,7 +286,9 @@ export const useSigningStore = defineStore('signing', () => {
 
       return j
     } catch (err) {
-      fail(messageKey(err))
+      // Not a failure to show: the view asks about the files and begins again.
+      if (err instanceof ApiError && err.code === FILES_NOT_SIGNED_BY_ALL) phase.value = 'idle'
+      else fail(messageKey(err))
       throw err
     }
   }

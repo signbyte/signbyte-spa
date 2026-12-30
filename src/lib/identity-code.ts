@@ -68,8 +68,9 @@ export interface IdentityCode {
   country: string
   // The identifier itself, separators removed and upper-cased.
   identifier: string
-  // True when the country came from the value rather than from the chosen one. The
-  // screen follows it: a pasted qualified code moves the dropdown.
+  // True when the value named its own type and country ("PNOEE-…") rather than taking the
+  // chosen one. The country of a cross-border code ("EE/LV/…") wins too, but is not marked
+  // here: compare `country` with the chosen one to know where it stands.
   countryFromValue: boolean
 }
 
@@ -88,6 +89,9 @@ export interface IdentityCodeError {
   problem: IdentityCodeProblem
   // The offending identity type, for the two problems that name one.
   type?: string
+  // For 'length' and 'digits': the country whose format refused the code. That is the
+  // code's own country, which is not always the one chosen beside it.
+  country?: string
   // For 'length': how many digits the country's format has, and how many were given.
   expected?: number
   actual?: number
@@ -250,20 +254,27 @@ export function parseIdentityCode(raw: string, country: string): IdentityCodeRes
 function withShape(code: IdentityCode): IdentityCodeResult {
   const shape = code.type === PERSONAL_NUMBER ? NATIONAL_SHAPES[code.country] : undefined
   if (!shape) return assemble(code)
-  if (!/^[0-9]+$/.test(code.identifier)) return fail('digits')
+  if (!/^[0-9]+$/.test(code.identifier)) return fail('digits', { country: code.country })
   if (code.identifier.length !== shape.digits) {
-    return fail('length', { expected: shape.digits, actual: code.identifier.length })
+    return fail('length', { country: code.country, expected: shape.digits, actual: code.identifier.length })
   }
 
   return assemble(code)
 }
 
-// What the field shows once the person leaves it: the national code, grouped the way its
-// country writes it. The country lives in the control beside it, so it is not repeated
-// here — except for a code whose type is not a personal number, which is shown whole
-// because its type is part of what it is.
-export function collapsedInput(code: IdentityCode): string {
-  if (code.type === PERSONAL_NUMBER) {
+// What the field shows once the person leaves it, given the country chosen beside it.
+//
+// A personal number of that same country is shown as its national code, grouped the way
+// the country writes it: the control beside the field already shows the country. Every
+// other code is shown whole. One that is not a personal number keeps its type, because the
+// type is part of what it is. A personal number of ANOTHER country — one the list does not
+// offer, say — keeps its country, because the field is then the only place that shows it:
+// without it the bare digits would be read as the chosen country's code, which is somebody
+// else's. And one that opens with letters the way a prefix does keeps the prefix it came
+// with, because without it the field could not be read again.
+export function collapsedInput(code: IdentityCode, beside: string): string {
+  const besideItsCountry = code.country === (beside ?? '').trim().toUpperCase()
+  if (code.type === PERSONAL_NUMBER && besideItsCountry && !beginsLikeAPrefix(code.identifier)) {
     const split = NATIONAL_SPLITS[code.country]
     if (split) {
       const spelled = split(code.identifier)

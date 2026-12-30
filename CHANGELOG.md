@@ -3,6 +3,55 @@
 Notable changes to this application, newest first, per release. This file is written for whoever
 deploys the portal or integrates against it.
 
+## v0.6.1
+
+**The words for a file that is too large say what else it may be:** a signed container can also be refused for how
+much it holds inside, on the public check page and at a new signing.
+
+**A container without any signature is no longer called signed when a new signing is started from its page**, and
+its files can no longer be reordered or removed one by one right after the upload, which the service refused anyway.
+
+**A document that can no longer be signed says so**, and asks to upload it again instead of offering to try again.
+
+**A file name that turns the text around is shown harmlessly**: its direction characters appear as a replacement sign.
+
+**"Try again" after a return from a signing provider works.** When a signing failed after the person came back from
+the provider, every new try from that page was refused with "Signing could not be completed". It now signs the same
+document, and a PDF that was chosen to be wrapped in a container is still wrapped.
+
+**A file that not everybody signed is marked, and confirmed before signing.** A signed container can hold a file that
+not every one of its signatures covers. Such a file is now pointed out: an orange line at the top of the document's page
+(in place of "This file already contains a signature"), a mark beside the file and above its preview, on the page and on
+the review step of a new signing, and a line in the validation report, also on the public check page. Before anybody
+signs such a container, the person who started it and each invited signer alike, the page names the files and asks them
+to say they understand that their signature covers them too. The document's trail says who confirmed. The trail's Latvian
+heading is now "Darbību audits".
+
+The same is said and asked of a signed container put beside other files, when a file inside it was not signed by
+everybody: "It holds an unsigned file". Files gathered here that nobody has signed yet are not marked, whenever they are
+added. A confirmation is taken back when the file is taken out of the draft.
+
+Needs the platform's services of the same release, so update the services before this application. With older services
+nothing is marked and nothing is asked.
+
+**No file is lost while the set of files of a new signing is being saved.** A file dropped or chosen in that moment was
+ignored without a word, and two changes at once could push one another out. Files now wait for their turn and go in in
+the order they were given. Until they are in, "Continue to review" and the buttons that take a file out or move it
+wait too.
+
+**A co-signer's code keeps the country it names.** A cross-border code (`EE/LV/…`), or a code of a country the list does
+not offer (`PNOGB-…`), lost its country when the field was left, and its digits were read again as a code of the country
+chosen beside it. With Latvia chosen, an Estonian code became a Latvian one: somebody else's. Now the country beside the
+field follows the code, and a country the list does not offer stays in the field with the code.
+
+- A code that is too short, or has letters where only digits belong, is explained by its own country's rule, not by the
+  chosen country's.
+- A full code whose personal number begins with letters (`PNOIT-…`) can be used: before, leaving the field cut its
+  beginning off and the step could not be finished.
+
+After you deploy: an invitation that is already sent does not change. If co-signers were invited with such codes, check
+the code shown on the document's page, and cancel a signing that went to the wrong person.
+
 ## v0.6.0
 
 **A signing that was closed while you were confirming is said to be closed.** When the sender cancels, one of the signers

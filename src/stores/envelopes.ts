@@ -77,6 +77,8 @@ export interface ComposedSlot {
   signedDocRef?: string
   // signedAt orders the signings on the trail; absent until the slot signs.
   signedAt?: string
+  // The files this signer said they sign although not everybody had signed them.
+  confirmedFiles?: string[]
   state?: string
   containerId?: string
   // The BFF marks the viewing user's own slot (the invited signer matched by their

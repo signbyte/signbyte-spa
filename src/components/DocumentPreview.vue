@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 import { apiUrl } from '@/lib/api'
 import { usePreviewStore } from '@/stores/preview'
+import { shownName } from '@/lib/unsigned-files'
 
 // Review-only document preview: the inert page images a signer reads before they
 // commit — what you see is what you sign. The bytes are produced by the platform's
@@ -32,7 +33,7 @@ const imgError = ref(false)
 const pageCount = computed(
   () => preview.manifest?.pageCount ?? preview.manifest?.pages?.length ?? 0,
 )
-const name = computed(() => props.filename || props.documentId)
+const name = computed(() => shownName(props.filename || props.documentId))
 const downloadLabel = computed(() =>
   t(props.unsignedOriginal ? 'newSigning.review.downloadUnsigned' : 'newSigning.review.download'),
 )

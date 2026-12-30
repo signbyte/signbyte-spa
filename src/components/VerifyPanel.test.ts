@@ -130,6 +130,26 @@ describe('VerifyPanel', () => {
     expect(wrapper.find('[role="alert"]').text()).toContain('Too many verification requests')
   })
 
+  it('says a 413 may be the file or what its container holds', async () => {
+    mockPostForm.mockRejectedValueOnce(new ApiError(413, 'err:verify:fileTooLarge', {}))
+    const wrapper = mountPanel()
+
+    await chooseFile(wrapper)
+
+    expect(wrapper.find('[role="alert"]').text()).toContain(
+      'This file is too large, or its container holds more than can be checked here. The limit for a file is 25 MB.',
+    )
+  })
+
+  it('asks to try again shortly when the check is busy', async () => {
+    mockPostForm.mockRejectedValueOnce(new ApiError(503, 'err:verify:busy', {}))
+    const wrapper = mountPanel()
+
+    await chooseFile(wrapper)
+
+    expect(wrapper.find('[role="alert"]').text()).toContain('Please try again shortly.')
+  })
+
   it('"verify another" resets back to the dropzone', async () => {
     mockPostForm.mockResolvedValueOnce(passed)
     const wrapper = mountPanel()

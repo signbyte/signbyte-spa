@@ -65,7 +65,7 @@
       "notSigned": "This document carries no signature — there is nothing to verify.",
       "unsupportedType": "Only a signed PDF or ASiC-E container (.pdf, .asice, .edoc, .sce) can be verified.",
       "malformed": "This file can't be read as a signed document — it may be damaged or mislabeled.",
-      "tooLarge": "This file is too large. The limit is 25 MB.",
+      "tooLarge": "This file is too large, or its container holds more than can be checked here. The limit for a file is 25 MB.",
       "rateLimited": "Too many verification requests — please wait a moment and try again.",
       "upstream": "The validation service is temporarily unavailable. Please try again shortly."
     },
@@ -326,6 +326,7 @@
       "returnTo": "Return to {name}"
     },
     "error": {
+      "cannotSignHere": "This document can no longer be signed here. Upload it again.",
       "binding": "This method does not match how you signed in. Sign in again with the matching method to use it.",
       "notEligible": "It is not your turn to sign yet. An earlier signer needs to sign first — you can sign once it is your turn.",
       "chainAdvanced": "Another signer signed this document while you were signing. Review the updated document and sign again.",
@@ -410,7 +411,7 @@
       "err": {
         "generic": "Upload failed. Please try again.",
         "malformed": "This file can't be accepted — it doesn't match its file type or is damaged. Check the file and try again.",
-        "tooLarge": "This file is too large. The limit per file is 25 MB.",
+        "tooLarge": "This file is too large, or its container holds more than can be taken. The limit for a file is 25 MB.",
         "infected": "This file was rejected by the malware scan.",
         "cannotBundle": "These files can't be combined into one container.",
         "cannotBundleFile": "{name} can't join this set — it was removed; your other files are still staged."
@@ -561,6 +562,20 @@
       "reference": "Reference: {id}"
     }
   },
+  "unsignedFiles": {
+    "band": "The container holds an unsigned file. | The container holds unsigned files.",
+    "how": "Compared with the files the signatures name. Whether the signatures are valid, the validation says.",
+    "row": "Not signed by everybody",
+    "rowInside": "It holds an unsigned file",
+    "strip": "Not everybody who signed the container has signed this file.",
+    "stripInside": "This is a signed container, and it holds a file that not everybody has signed.",
+    "ask": "Not everybody has signed {files}. Your signature will cover it too. | Not everybody has signed {files}. Your signature will cover them too.",
+    "askInside": "The container {files} holds a file that not everybody has signed. Your signature will cover it too. | The containers {files} hold files that not everybody has signed. Your signature will cover them too.",
+    "yes": "I understand, sign all files",
+    "no": "Cancel",
+    "report": "Not everybody has signed {files}. | Not everybody has signed {files}.",
+    "reportInside": "The container {files} holds a file that not everybody has signed. | The containers {files} hold files that not everybody has signed."
+  },
   "hub": {
     "eyebrow": "Document",
     "loading": "Loading document…",
@@ -673,7 +688,9 @@
     "completed": "Envelope completed — all signatures applied",
     "cancelled": "Envelope cancelled",
     "validated": "Signatures validated",
-    "archived": "Qualified archive timestamp applied"
+    "archived": "Qualified archive timestamp applied",
+    "confirmedFiles": "{name} confirmed signing {files} too, which not everybody had signed",
+    "confirmedInside": "{name} confirmed signing {files} too, with a file inside that not everybody had signed"
   },
   "level": {
     "QESIG": "Qualified signature",
