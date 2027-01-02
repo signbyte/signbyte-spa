@@ -78,8 +78,7 @@ cross-origin surface.
 | Variable | Purpose |
 |---|---|
 | `VITE_API_BASE` | portal API base path (default `/api/portal/v1`) |
-| `VITE_DEFAULT_LOCALE` / `VITE_LOCALES` | localisation (`en`, `lv`) |
-| `VITE_APP_TITLE` | product title / branding |
+| `VITE_DEFAULT_LOCALE` | the language to start in (`en` or `lv`) |
 
 No authentication or client secrets ship in the bundle: login runs server-side
 through the portal API, and the browser only ever holds the session cookie.
